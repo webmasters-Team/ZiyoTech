@@ -38,6 +38,7 @@ import { ServicesVideoShowcase } from './ServicesVideoShowcase';
 import { LiveProjectShowcase } from './LiveProjectShowcase';
 import { CompanyProjectAccess } from './CompanyProjectAccess';
 import type { ClientPortalActions, ClientPortalProject } from './ClientProjectDashboard';
+import { ClientPortalErrorBoundary } from './ClientPortalErrorBoundary';
 
 interface AboutSectionProps {
   onNavigate: (page: string) => void;
@@ -290,14 +291,16 @@ export const AboutSection: React.FC<AboutSectionProps> = ({ onNavigate }) => {
           onAuthenticated={handleClientAuthenticated}
           onSignedOut={handleClientSignedOut}
         />
-        <LiveProjectShowcase
-          onNavigate={onNavigate}
-          clientAuthenticated={clientPortal.authenticated}
-          clientProjects={clientPortal.authenticated ? clientPortal.projects : undefined}
-          clientCompanyName={clientPortal.companyName}
-          onClientLogout={clientPortal.onLogout}
-          clientActions={clientPortal.actions}
-        />
+        <ClientPortalErrorBoundary>
+          <LiveProjectShowcase
+            onNavigate={onNavigate}
+            clientAuthenticated={clientPortal.authenticated}
+            clientProjects={clientPortal.authenticated ? clientPortal.projects : undefined}
+            clientCompanyName={clientPortal.companyName}
+            onClientLogout={clientPortal.onLogout}
+            clientActions={clientPortal.actions}
+          />
+        </ClientPortalErrorBoundary>
 
         <div className="rounded-[32px] border border-slate-800 bg-linear-to-r from-slate-900 via-[#0a1521] to-[#07121d] p-7 sm:p-10">
           <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">

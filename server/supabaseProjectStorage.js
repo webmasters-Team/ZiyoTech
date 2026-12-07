@@ -1,5 +1,6 @@
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { assertNonProductionDatabaseTarget, getSupabaseProjectReference } from './databaseTargetGuard.js';
+import crypto from 'node:crypto';
 
 const DEFAULT_BUCKET = 'ziyo-project-private';
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -113,6 +114,149 @@ export async function deleteProjectMedia(storagePath) {
     error.code = 'SUPABASE_STORAGE_DELETE_FAILED';
     throw error;
   }
+}
+
+function safeStorageId(value, label) {
+  const id = String(value || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error(`${label} is invalid.`);
+  return id;
+}
+
+function productStoragePath(businessId) {
+  return `products/${safeStorageId(businessId, 'Business id')}`;
+}
+
+export async function listBusinessProductImages(businessId) {
+  const config = storageConfig();
+  const prefix = productStoragePath(businessId);
+  const response = await fetch(`${config.baseUrl}/storage/v1/object/list/${encodeURIComponent(config.bucket)}`, {
+    method: 'POST',
+    headers: requestHeaders(config, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ prefix, limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } }),
+  });
+  if (!response.ok) throw Object.assign(new Error('Product images could not be listed from private storage.'), { code: 'PRODUCT_IMAGE_LIST_FAILED' });
+  const files = await response.json();
+  if (!Array.isArray(files)) throw new Error('Product image listing returned an invalid response.');
+  return files.filter((file) => file && typeof file.name === 'string' && file.id).map((file) => {
+    const match = file.name.match(/^(primary-)?([A-Za-z0-9_-]{1,128})-([0-9a-f-]{36})\.(jpg|png|webp)$/i);
+    if (!match) return null;
+    const mimeType = String(file.metadata?.mimetype || ({ jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[match[4].toLowerCase()]));
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) return null;
+    return { productId: match[2], fileName: file.name, mimeType, isPrimary: Boolean(match[1]), sizeBytes: Number(file.metadata?.size) || 0 };
+  }).filter(Boolean).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.fileName.localeCompare(b.fileName));
+}
+
+export async function storeBusinessProductImage(businessId, productId, bytes, mimeType, { primary = false } = {}) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[mimeType];
+  if (!extension || !(bytes instanceof Buffer) || bytes.length < 1 || bytes.length > MAX_UPLOAD_BYTES) {
+    throw new Error('Product image size or type is not supported.');
+  }
+  const fileName = `${primary ? 'primary-' : ''}${safeProductId}-${crypto.randomUUID()}.${extension}`;
+  await storeProjectMedia(`${productStoragePath(safeBusinessId)}/${fileName}`, bytes, mimeType);
+  if (primary) {
+    const previousPrimary = (await listBusinessProductImages(safeBusinessId)).filter((image) => image.productId === safeProductId && image.isPrimary && image.fileName !== fileName);
+    try { for (const image of previousPrimary) await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${image.fileName}`); }
+    catch (error) { await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${fileName}`).catch(() => {}); throw error; }
+  }
+  return { productId: safeProductId, fileName, mimeType, sizeBytes: bytes.length };
+}
+
+export async function readBusinessProductImage(businessId, productId, fileName) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const safeFileName = String(fileName || '');
+  if (!new RegExp(`^(?:primary-)?${safeProductId}-[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i').test(safeFileName)) {
+    throw new Error('Product image id is invalid.');
+  }
+  const bytes = await readProjectMedia(`${productStoragePath(safeBusinessId)}/${safeFileName}`);
+  const extension = safeFileName.split('.').at(-1).toLowerCase();
+  const mimeType = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[extension];
+  return { productId: safeProductId, fileName: safeFileName, mimeType, sizeBytes: bytes.length, bytes };
+}
+
+export async function deleteBusinessProductImages(businessId, productId) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const images = (await listBusinessProductImages(safeBusinessId)).filter((image) => image.productId === safeProductId);
+  for (const image of images) await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${image.fileName}`);
+  return images.length;
+}
+
+export async function deleteBusinessProductImage(businessId, productId, fileName) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const safeFileName = String(fileName || '');
+  if (!new RegExp(`^(?:primary-)?${safeProductId}-[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i').test(safeFileName)) return false;
+  const images = await listBusinessProductImages(safeBusinessId);
+  if (!images.some((entry) => entry.productId === safeProductId && entry.fileName === safeFileName)) return false;
+  await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${safeFileName}`);
+  return true;
+}
+
+const PRODUCT_VIDEO_MAX_BYTES = 8 * 1024 * 1024;
+const PRODUCT_VIDEO_TYPES = new Set(['video/mp4']);
+
+export async function listBusinessProductVideos(businessId) {
+  const config = storageConfig();
+  const prefix = productStoragePath(businessId);
+  const response = await fetch(`${config.baseUrl}/storage/v1/object/list/${encodeURIComponent(config.bucket)}`, {
+    method: 'POST',
+    headers: requestHeaders(config, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ prefix, limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } }),
+  });
+  if (!response.ok) throw Object.assign(new Error('Product videos could not be listed from private storage.'), { code: 'PRODUCT_VIDEO_LIST_FAILED' });
+  const files = await response.json();
+  if (!Array.isArray(files)) throw new Error('Product video listing returned an invalid response.');
+  return files.filter((file) => file && typeof file.name === 'string' && file.id).map((file) => {
+    const match = file.name.match(/^([A-Za-z0-9_-]{1,128})-([0-9a-f-]{36})\.mp4$/i);
+    if (!match) return null;
+    const mimeType = String(file.metadata?.mimetype || 'video/mp4').toLowerCase();
+    if (!PRODUCT_VIDEO_TYPES.has(mimeType)) return null;
+    return { productId: match[1], fileName: file.name, mimeType, sizeBytes: Number(file.metadata?.size) || 0 };
+  }).filter(Boolean);
+}
+
+export async function storeBusinessProductVideo(businessId, productId, bytes, mimeType) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  if (!PRODUCT_VIDEO_TYPES.has(mimeType) || !(bytes instanceof Buffer) || bytes.length < 12 || bytes.length > PRODUCT_VIDEO_MAX_BYTES) {
+    throw new Error('Product video must be an MP4 file no larger than 8 MB.');
+  }
+  const fileName = `${safeProductId}-${crypto.randomUUID()}.mp4`;
+  await storeProjectMedia(`${productStoragePath(safeBusinessId)}/${fileName}`, bytes, mimeType);
+  return { productId: safeProductId, fileName, mimeType, sizeBytes: bytes.length };
+}
+
+export async function readBusinessProductVideo(businessId, productId, fileName) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const safeFileName = String(fileName || '');
+  if (!new RegExp(`^${safeProductId}-[0-9a-f-]{36}\\.mp4$`, 'i').test(safeFileName)) throw new Error('Product video id is invalid.');
+  const videos = await listBusinessProductVideos(safeBusinessId);
+  if (!videos.some((video) => video.productId === safeProductId && video.fileName === safeFileName)) return null;
+  const bytes = await readProjectMedia(`${productStoragePath(safeBusinessId)}/${safeFileName}`);
+  return { productId: safeProductId, fileName: safeFileName, mimeType: 'video/mp4', sizeBytes: bytes.length, bytes };
+}
+
+export async function deleteBusinessProductVideos(businessId, productId) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const videos = (await listBusinessProductVideos(safeBusinessId)).filter((video) => video.productId === safeProductId);
+  for (const video of videos) await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${video.fileName}`);
+  return videos.length;
+}
+
+export async function deleteBusinessProductVideo(businessId, productId, fileName) {
+  const safeBusinessId = safeStorageId(businessId, 'Business id');
+  const safeProductId = safeStorageId(productId, 'Product id');
+  const safeFileName = String(fileName || '');
+  if (!new RegExp(`^${safeProductId}-[0-9a-f-]{36}\\.mp4$`, 'i').test(safeFileName)) return false;
+  const videos = await listBusinessProductVideos(safeBusinessId);
+  if (!videos.some((video) => video.productId === safeProductId && video.fileName === safeFileName)) return false;
+  await deleteProjectMedia(`${productStoragePath(safeBusinessId)}/${safeFileName}`);
+  return true;
 }
 
 export function isAllowedProjectMediaType(mimeType) { return ALLOWED_TYPES.has(mimeType); }

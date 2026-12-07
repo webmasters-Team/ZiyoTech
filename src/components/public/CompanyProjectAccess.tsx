@@ -312,7 +312,10 @@ export const CompanyProjectAccess: React.FC<CompanyProjectAccessProps> = ({ onAu
   const submitAccessCode = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
-    const code = new FormData(form).get('accessCode');
+    const rawCode = new FormData(form).get('accessCode');
+    const code = typeof rawCode === 'string'
+      ? rawCode.trim().replace(/\s+/g, '').toUpperCase()
+      : '';
     form.reset();
     setError('');
     if (!CLIENT_PORTAL_ENABLED) {

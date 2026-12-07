@@ -4,6 +4,7 @@ import { assertNonProductionDatabaseTarget, getSupabaseProjectReference } from '
 
 const protectedProductionUrl = 'postgresql://postgres.zcfdillzytjsqgrrevhw:unit-test-only@localhost:5432/postgres';
 const safeTestUrl = 'postgresql://postgres.unitdev12345678:unit-test-only@localhost:5432/postgres';
+const developmentUrl = 'postgresql://postgres.nydujrqrlzblvwjblzwc:unit-test-only@localhost:5432/postgres';
 
 test('database target guard recognizes Supabase project references without connecting', () => {
   assert.equal(getSupabaseProjectReference(protectedProductionUrl), 'zcfdillzytjsqgrrevhw');
@@ -44,6 +45,28 @@ test('database target guard always blocks managed production runtimes', () => {
   assert.throws(() => assertNonProductionDatabaseTarget({
     databaseUrl: safeTestUrl,
     allowedProjectRef: 'unitdev12345678',
+    allowDatabaseAccess: 'true',
+    productionRuntime: true,
+  }), /production runtime/i);
+});
+
+test('database target guard recognizes development project references', () => {
+  assert.equal(getSupabaseProjectReference(developmentUrl), 'nydujrqrlzblvwjblzwc');
+});
+
+test('database target guard allows nonproduction access to development project', () => {
+  assert.equal(assertNonProductionDatabaseTarget({
+    databaseUrl: developmentUrl,
+    allowedProjectRef: 'nydujrqrlzblvwjblzwc',
+    allowDatabaseAccess: 'true',
+    productionRuntime: false,
+  }), 'nydujrqrlzblvwjblzwc');
+});
+
+test('database target guard blocks production access to development project', () => {
+  assert.throws(() => assertNonProductionDatabaseTarget({
+    databaseUrl: developmentUrl,
+    allowedProjectRef: 'nydujrqrlzblvwjblzwc',
     allowDatabaseAccess: 'true',
     productionRuntime: true,
   }), /production runtime/i);

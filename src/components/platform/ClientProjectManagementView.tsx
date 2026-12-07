@@ -108,7 +108,7 @@ function uploadBinary(url: string, method: 'POST' | 'PUT', file: File, headers: 
   });
 }
 
-export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string; selectedProjectId?: string; onBackToCompanies?: () => void }> = ({ selectedCompanyId, selectedProjectId, onBackToCompanies }) => {
+export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string; selectedProjectId?: string; onBackToCompanies?: () => void; initialWorkspaceTab?: WorkspaceTab }> = ({ selectedCompanyId, selectedProjectId, onBackToCompanies, initialWorkspaceTab }) => {
   const { language } = useLanguage();
   const t = labels[language];
   const [data, setData] = useState<Dashboard | null>(null);
@@ -140,7 +140,18 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   useEffect(() => { setActiveCompanyId(selectedCompanyId || null); }, [selectedCompanyId]);
-  useEffect(() => { if (selectedProjectId && data?.projects.some((project) => project.id === selectedProjectId)) setExpandedProject(selectedProjectId); }, [selectedProjectId, data]);
+  useEffect(() => {
+    if (!data || !selectedProjectId || !data.projects.some((project) => project.id === selectedProjectId)) return;
+    setExpandedProject(selectedProjectId);
+  }, [data, selectedProjectId]);
+  useEffect(() => {
+    if (!initialWorkspaceTab || !data) return;
+    setWorkspaceTabs((current) => {
+      const next = { ...current };
+      for (const project of data.projects) next[project.id] = initialWorkspaceTab;
+      return next;
+    });
+  }, [initialWorkspaceTab, data]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -271,8 +282,7 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
   const saveProject = async (event: React.FormEvent) => {
     event.preventDefault(); if (!editingProject) return;
     await run(async () => {
-      const company = data?.companies.find((item) => item.id === editingProject.companyId);
-      const project = await requestJson<Project>(`/api/admin/client-projects/projects/${editingProject.id}`, { method: 'PUT', body: { ...editingProject, startDate: company?.createdAt?.slice(0, 10) || editingProject.startDate } });
+      const project = await requestJson<Project>(`/api/admin/client-projects/projects/${editingProject.id}`, { method: 'PUT', body: editingProject });
       setData((previous) => previous ? { ...previous, projects: previous.projects.map((item) => item.id === project.id ? project : item) } : previous);
       setEditingProject(null);
     });
@@ -467,9 +477,9 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
                 <div role="tablist" aria-label={`${project.title} workspace sections`} className="flex gap-1 overflow-x-auto border-b border-slate-800 pb-2">
                   {workspaceTabOrder.map((tab) => <button key={tab} type="button" role="tab" aria-selected={workspaceTab === tab} id={`project-tab-${project.id}-${tab}`} aria-controls={`project-panel-${project.id}-${tab}`} onClick={() => setWorkspaceTabs((current) => ({ ...current, [project.id]: tab }))} className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${workspaceTab === tab ? 'bg-cyan-500/10 text-cyan-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>{workspaceTabNames[language][tab] || workspaceTabNames.en[tab]}</button>)}
                 </div>
-                {workspaceTab === 'settings' && <section role="tabpanel" id={`project-panel-${project.id}-settings`} aria-labelledby={`project-tab-${project.id}-settings`} className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Project settings are administrator-only. Start date follows the company registration date; update delivery dates, impact, priority, and status here.</section>}
+                {workspaceTab === 'settings' && <section role="tabpanel" id={`project-panel-${project.id}-settings`} aria-labelledby={`project-tab-${project.id}-settings`} className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Project settings are administrator-only. Configure project dates, impact, priority, and status here.</section>}
                 {editingProject?.id === project.id && workspaceTab === 'settings' && <form onSubmit={(event) => void saveProject(event)} className="grid gap-3 rounded-xl border border-slate-800 p-3 sm:grid-cols-2">
-                  <label className="block space-y-1.5"><span className="text-[11px] font-medium text-slate-400">Start date ? company registration date</span><input type="date" value={company.createdAt?.slice(0, 10) || ''} readOnly disabled className={inputClass + ' cursor-not-allowed opacity-70'} /></label>
+                  <DateField label="Start date" value={editingProject.startDate} onChange={(value) => setEditingProject({ ...editingProject, startDate: value })} />
                   <DateField label={t.target} value={editingProject.targetCompletionDate} onChange={(value) => setEditingProject({ ...editingProject, targetCompletionDate: value })} />
                   <DateField label={t.estimate} value={editingProject.estimatedCompletionDate} onChange={(value) => setEditingProject({ ...editingProject, estimatedCompletionDate: value })} />
                   <label className="block space-y-1.5"><span className="text-[11px] font-medium text-slate-400">Impact</span><select className={inputClass} value={editingProject.impact || 'standard'} onChange={(event) => setEditingProject({ ...editingProject, impact: event.target.value })}>{['standard','low','medium','high','critical'].map((impact) => <option key={impact}>{impact}</option>)}</select></label>
@@ -502,14 +512,14 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
                       <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-medium text-slate-200">{task.title}</p><p className="mt-1 text-[10px] text-slate-500">{t.weight}: {task.weight} · {task.completionPercentage}% · {task.dueDate || '—'} · {task.status}</p>{task.blocker && <p className="mt-1 text-[10px] text-amber-200">{task.blocker}</p>}</div><button type="button" className={buttonClass} onClick={() => setEditingTask({ ...task })}>{t.edit}</button></div>
                       {editingTask?.id === task.id && <form onSubmit={(event) => void saveTaskEdit(event, project.id)} className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                          <Field label={t.taskTitle} required value={editingTask.title} onChange={(value) => setEditingTask({ ...editingTask, title: value })} /><Field label={t.weight} type="number" value={String(editingTask.weight)} onChange={(value) => setEditingTask({ ...editingTask, weight: Number(value) })} /><label className="block space-y-1"><span className="text-[10px] text-slate-500">Development stage</span><select className={inputClass} value={editingTask.stageId || ''} onChange={(event) => setEditingTask({ ...editingTask, stageId: event.target.value || null })}><option value="">Unassigned</option>{project.stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.title}</option>)}</select></label>
-                        <label className="block space-y-1"><span className="text-[10px] text-slate-500">{t.taskStatus}</span><select value={editingTask.status} onChange={(event) => setEditingTask({ ...editingTask, status: event.target.value as Task['status'] })} className={inputClass}>{['upcoming','in_progress','blocked','completed'].map((status) => <option key={status}>{status}</option>)}</select></label>
+                        <label className="block space-y-1"><span className="text-[10px] text-slate-500">{t.taskStatus}</span><select value={editingTask.status} onChange={(event) => setEditingTask({ ...editingTask, status: event.target.value as Task['status'] })} className={inputClass}>{['upcoming','in_progress','under_review','blocked','completed'].map((status) => <option key={status}>{status}</option>)}</select></label>
                         <Field label={t.progressPct} type="number" value={String(editingTask.completionPercentage)} onChange={(value) => setEditingTask({ ...editingTask, completionPercentage: Number(value) })} /><DateField label={t.due} value={editingTask.dueDate} onChange={(value) => setEditingTask({ ...editingTask, dueDate: value })} />
                         <Field label={t.notes} value={editingTask.developmentNotes} onChange={(value) => setEditingTask({ ...editingTask, developmentNotes: value })} /><Field label={t.blocker} value={editingTask.blocker} onChange={(value) => setEditingTask({ ...editingTask, blocker: value })} />
                         <div className="flex items-end gap-2"><button type="submit" className={buttonClass}>{t.saveTask}</button><button type="button" className={buttonClass} onClick={() => setEditingTask(null)}>{t.cancel}</button></div>
                       </form>}
                     </div>)}
                     <form onSubmit={(event) => void createTaskFor(event, project.id, milestone.id)} className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                       <Field label={t.taskTitle} required value={taskDraft.title} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, title: value } }))} /><Field label={t.weight} type="number" value={taskDraft.weight} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, weight: value } }))} /><DateField label={t.due} value={taskDraft.dueDate} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, dueDate: value } }))} /><label className="block space-y-1"><span className="text-[10px] text-slate-500">{t.taskStatus}</span><select value={taskDraft.status} onChange={(event) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, status: event.target.value as Task['status'] } }))} className={inputClass}>{['upcoming','in_progress','blocked','completed'].map((status) => <option key={status}>{status}</option>)}</select></label><label className="block space-y-1"><span className="text-[10px] text-slate-500">Development stage</span><select value={taskDraft.stageId} onChange={(event) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, stageId: event.target.value } }))} className={inputClass}><option value="">Unassigned</option>{project.stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.title}</option>)}</select></label>
+                       <Field label={t.taskTitle} required value={taskDraft.title} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, title: value } }))} /><Field label={t.weight} type="number" value={taskDraft.weight} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, weight: value } }))} /><DateField label={t.due} value={taskDraft.dueDate} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, dueDate: value } }))} /><label className="block space-y-1"><span className="text-[10px] text-slate-500">{t.taskStatus}</span><select value={taskDraft.status} onChange={(event) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, status: event.target.value as Task['status'] } }))} className={inputClass}>{['upcoming','in_progress','under_review','blocked','completed'].map((status) => <option key={status}>{status}</option>)}</select></label><label className="block space-y-1"><span className="text-[10px] text-slate-500">Development stage</span><select value={taskDraft.stageId} onChange={(event) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, stageId: event.target.value } }))} className={inputClass}><option value="">Unassigned</option>{project.stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.title}</option>)}</select></label>
                       <Field label={t.progressPct} type="number" value={taskDraft.completionPercentage} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, completionPercentage: value } }))} /><Field label={t.notes} value={taskDraft.developmentNotes} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, developmentNotes: value } }))} /><Field label={t.blocker} value={taskDraft.blocker} onChange={(value) => setTaskDrafts((p) => ({ ...p, [draftKey]: { ...taskDraft, blocker: value } }))} /><button type="submit" className={`${buttonClass} self-end`}><Plus className="h-3.5 w-3.5" />{t.addTask}</button>
                     </form>
                   </section>;

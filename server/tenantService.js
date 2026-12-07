@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getDb } from './db.js';
 
 const db = getDb();

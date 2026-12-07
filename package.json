@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "start:backend": "node server/index.js",
-    "test": "node --test",
+    "test": "node --test tests/*.test.js server/tests/*.test.js",
     "db:backup:sqlite": "node server/backup-sqlite.cjs",
     "db:check:postgres": "node server/check-postgres.mjs",
     "test:postgres:project-management": "node server/run-postgres-project-management-check.mjs",
@@ -18,7 +18,8 @@
     "lint": "tsc --noEmit",
     "dev:server": "node --watch server/index.js",
     "start:server": "node server/index.js",
-    "setup:admin-credentials": "node server/setupAdminCredentials.js"
+    "setup:admin-credentials": "node server/setupAdminCredentials.js",
+    "setup:development-admin": "node server/bootstrapDevelopmentAdmin.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -16,6 +16,7 @@ import type { ClientMilestoneStatus } from '../../types/clientProjects';
 import type { ClientPortalActions, ClientPortalProject } from './ClientProjectDashboard';
 import { getClientProgressSeries } from '../../lib/clientProgressChart.js';
 import { API_BASE_URL } from '../../lib/api';
+import { toUtcTimestamp, toValidDateKey } from '../../lib/dateFormatting';
 
 const demoProject = {
   name: 'Digital Commerce Platform',
@@ -171,21 +172,32 @@ const statusStyle: Record<ClientMilestoneStatus, string> = {
 };
 
 const portalLabels = {
-  en: { historyUnavailable: 'No recorded progress history is available yet.', forecastUnavailable: 'Not available yet', unknown: 'Unavailable', authenticated: 'Authenticated client', company: 'Company', signOut: 'Sign out', chooseProject: 'Choose project', noProjects: 'No projects have been assigned to this company yet.' },
-  ru: { historyUnavailable: 'История записей о прогрессе пока недоступна.', forecastUnavailable: 'Пока недоступно', unknown: 'Недоступно', authenticated: 'Вход клиента выполнен', company: 'Компания', signOut: 'Выйти', chooseProject: 'Выберите проект', noProjects: 'Этой компании пока не назначены проекты.' },
-  uz: { historyUnavailable: 'Hali saqlangan jarayon tarixi mavjud emas.', forecastUnavailable: 'Hozircha mavjud emas', unknown: 'Mavjud emas', authenticated: 'Mijoz sifatida kirdingiz', company: 'Kompaniya', signOut: 'Chiqish', chooseProject: 'Loyihani tanlang', noProjects: 'Bu kompaniyaga hali loyihalar biriktirilmagan.' },
+  en: { historyUnavailable: 'No recorded progress history is available yet.', forecastUnavailable: 'Not available yet', unknown: 'Unavailable', notScheduled: 'Not scheduled', authenticated: 'Authenticated client', company: 'Company', signOut: 'Sign out', chooseProject: 'Choose project', noProjects: 'No projects have been assigned to this company yet.' },
+  ru: { historyUnavailable: 'История записей о прогрессе пока недоступна.', forecastUnavailable: 'Пока недоступно', unknown: 'Недоступно', notScheduled: 'Не запланировано', authenticated: 'Вход клиента выполнен', company: 'Компания', signOut: 'Выйти', chooseProject: 'Выберите проект', noProjects: 'Этой компании пока не назначены проекты.' },
+  uz: { historyUnavailable: 'Hali saqlangan jarayon tarixi mavjud emas.', forecastUnavailable: 'Hozircha mavjud emas', unknown: 'Mavjud emas', notScheduled: 'Rejalashtirilmagan', authenticated: 'Mijoz sifatida kirdingiz', company: 'Kompaniya', signOut: 'Chiqish', chooseProject: 'Loyihani tanlang', noProjects: 'Bu kompaniyaga hali loyihalar biriktirilmagan.' },
 } as const;
 
-function formatDate(value: string | undefined, language: keyof typeof locale) {
-  if (!value || !Number.isFinite(Date.parse(value))) return '—';
-  return new Intl.DateTimeFormat(locale[language], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
+function formatDate(value: string | null | undefined, language: keyof typeof locale) {
+  const key = toValidDateKey(value);
+  if (!key) return portalLabels[language].notScheduled;
+  const timestamp = toUtcTimestamp(key);
+  if (timestamp === null) return portalLabels[language].notScheduled;
+  return new Intl.DateTimeFormat(locale[language], {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(timestamp));
 }
 
 function pointPosition(date: string, value: number, startDate: string, endDate: string) {
-  const start = Date.parse(startDate + 'T00:00:00Z');
-  const end = Date.parse(endDate + 'T00:00:00Z');
-  const time = Date.parse(date + 'T00:00:00Z');
-  return { x: 46 + Math.max(0, Math.min(1, (time - start) / (end - start))) * 620, y: 16 + ((100 - value) / 100) * 150 };
+  const start = toUtcTimestamp(startDate);
+  const end = toUtcTimestamp(endDate);
+  const time = toUtcTimestamp(date);
+  if (start === null || end === null || time === null || end <= start) {
+    return { x: 46, y: 16 + ((100 - value) / 100) * 150 };
+  }
+  return {
+    x: 46 + Math.max(0, Math.min(1, (time - start) / (end - start))) * 620,
+    y: 16 + ((100 - value) / 100) * 150,
+  };
 }
 
 function linePath(points: readonly { date: string; value?: number }[], startDate: string, endDate: string) {
@@ -253,10 +265,12 @@ export const LiveProjectShowcase: React.FC<{ onNavigate: (page: string) => void;
   const schedulePoint = [...schedulePoints].reverse().find((point) => point.actualPercentage !== undefined);
   const scheduleStatus = schedulePoint ? getScheduleStatus(schedulePoint.plannedPercentage, schedulePoint.actualPercentage, targetDate, now) : 'unknown';
   const isAtRisk = scheduleStatus === 'at_risk';
-  const chartStartDate = startDate || chart[0]?.date || demoProject.startDate;
-  const rawChartEndDate = targetDate || chart[chart.length - 1]?.date || demoProject.originalDeadline;
-  const chartEndDate = Date.parse(`${rawChartEndDate}T00:00:00Z`) <= Date.parse(`${chartStartDate}T00:00:00Z`)
-    ? new Date(Date.parse(`${chartStartDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const chartStartDate = toValidDateKey(startDate) || toValidDateKey(chart[0]?.date) || demoProject.startDate;
+  const rawChartEndDate = toValidDateKey(targetDate) || toValidDateKey(chart[chart.length - 1]?.date) || demoProject.originalDeadline;
+  const chartStartTimestamp = toUtcTimestamp(chartStartDate);
+  const rawChartEndTimestamp = toUtcTimestamp(rawChartEndDate);
+  const chartEndDate = chartStartTimestamp !== null && rawChartEndTimestamp !== null && rawChartEndTimestamp <= chartStartTimestamp
+    ? new Date(chartStartTimestamp + 86_400_000).toISOString().slice(0, 10)
     : rawChartEndDate;
 
   const openDemo = () => {

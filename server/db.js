@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { Pool, types } from 'pg';
 import { parse as parseConnectionString } from 'pg-connection-string';
+import tls from 'node:tls';
 
 const context = new AsyncLocalStorage();
 let sqlite;
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS ai_settings (
   id TEXT PRIMARY KEY, business_id TEXT NOT NULL, assistant_name TEXT DEFAULT 'ZiyoTech Sales Agent',
   welcome_message TEXT, company_description TEXT, business_hours TEXT,
   supported_languages TEXT DEFAULT 'uz,ru,en', sales_instructions TEXT, faq TEXT, human_handoff TEXT,
+  business_profile_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (business_id) REFERENCES businesses(id)
 );
@@ -49,6 +51,19 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, business_id TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'ai', text TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (conversation_id) REFERENCES conversations(id), FOREIGN KEY (business_id) REFERENCES businesses(id)
+);
+CREATE TABLE IF NOT EXISTS telegram_integrations (
+  business_id TEXT PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL UNIQUE, bot_name TEXT NOT NULL, bot_username TEXT NOT NULL,
+  token_ciphertext TEXT NOT NULL, token_iv TEXT NOT NULL, token_auth_tag TEXT NOT NULL,
+  connection_status TEXT NOT NULL DEFAULT 'inactive', is_active INTEGER NOT NULL DEFAULT 0,
+  last_verified_at TEXT, last_received_at TEXT, last_sent_at TEXT, last_error TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS telegram_update_receipts (
+  business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  update_id TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (business_id, update_id)
 );
 CREATE TABLE IF NOT EXISTS user_accounts (
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, full_name TEXT NOT NULL DEFAULT '',
@@ -104,6 +119,7 @@ function ensureSqliteColumns() {
   const migrationPlan = [
     ['leads', [['phone', 'TEXT'], ['interested_product', 'TEXT'], ['conversation_id', 'TEXT']]],
     ['conversations', [['customer_identifier', 'TEXT'], ['assigned_to', 'TEXT'], ['ai_enabled', 'INTEGER DEFAULT 0']]],
+    ['ai_settings', [['business_profile_json', "TEXT NOT NULL DEFAULT '{}'"]]],
     ['analytics_sessions', [['last_activity_at', 'TEXT']]],
   ];
   for (const [table, columns] of migrationPlan) {
@@ -137,14 +153,16 @@ function seedSqliteIfEmpty() {
 function postgresPoolConfig(connectionString, { options } = {}) {
   const config = parseConnectionString(connectionString);
   const ssl = { ...(config.ssl || {}), rejectUnauthorized: true };
-  if (process.env.DATABASE_SSL_CA) ssl.ca = process.env.DATABASE_SSL_CA;
-  if (process.env.DATABASE_SSL_CA_FILE) ssl.ca = fs.readFileSync(path.resolve(process.env.DATABASE_SSL_CA_FILE), 'utf8');
+  const caCertificates = [...tls.rootCertificates];
+  if (process.env.DATABASE_SSL_CA) caCertificates.push(process.env.DATABASE_SSL_CA);
+  if (process.env.DATABASE_SSL_CA_FILE) caCertificates.push(fs.readFileSync(path.resolve(process.env.DATABASE_SSL_CA_FILE), 'utf8'));
+  ssl.ca = caCertificates;
   config.ssl = ssl;
   config.max = Math.max(1, Math.min(10, Number.parseInt(process.env.DATABASE_POOL_MAX || '5', 10) || 5));
   config.connectionTimeoutMillis = 10000;
   config.idleTimeoutMillis = 10000;
   config.application_name = 'ziyotech-backend';
-  if (options) config.options = options;
+  config.options = options || '-c timezone=UTC';
   return config;
 }
 

@@ -65,6 +65,9 @@ test('SQLite Project Management API supports authenticated company/project workf
   const projectDirectoryMigrationPath = path.resolve('server/migrations/005_client_project_directory.sqlite.sql');
   const projectClassificationMigrationPath = path.resolve('server/migrations/006_client_project_category_priority.sqlite.sql');
   const advancedWorkspaceMigrationPath = path.resolve('server/migrations/007_advanced_project_workspace.sqlite.sql');
+  const automationMigrationPath = path.resolve('server/migrations/009_project_management_automation.sqlite.sql');
+  const stageProgressMigrationPath = path.resolve('server/migrations/010_project_stage_progress.sqlite.sql');
+  const progressPersistenceMigrationPath = path.resolve('server/migrations/011_project_progress_persistence.sqlite.sql');
   const previousDatabaseUrl = process.env.DATABASE_URL;
   delete process.env.DATABASE_URL;
   const dbModule = await import('../server/db.js');
@@ -132,6 +135,9 @@ test('SQLite Project Management API supports authenticated company/project workf
     migratedFixture.exec(await fs.readFile(projectDirectoryMigrationPath, 'utf8'));
     migratedFixture.exec(await fs.readFile(projectClassificationMigrationPath, 'utf8'));
     migratedFixture.exec(await fs.readFile(advancedWorkspaceMigrationPath, 'utf8'));
+    migratedFixture.exec(await fs.readFile(automationMigrationPath, 'utf8'));
+    migratedFixture.exec(await fs.readFile(stageProgressMigrationPath, 'utf8'));
+    migratedFixture.exec(await fs.readFile(progressPersistenceMigrationPath, 'utf8'));
     migratedFixture.close();
 
     const port = await unusedPort();
@@ -255,12 +261,34 @@ test('SQLite Project Management API supports authenticated company/project workf
     const projectA = await createProject(companyA.id, 'Project A');
     const projectB = await createProject(companyB.id, 'Project B');
     assert.equal(projectA.companyId, companyA.id);
+    assert.equal(projectA.startDate, '2026-11-01', 'project creation should preserve the administrator-selected start date');
+
+    const templateResponse = await fetch(`${baseUrl}/api/admin/client-projects/templates`, { headers: adminHeaders });
+    assert.equal(templateResponse.status, 200);
+    const [template] = await templateResponse.json();
+    assert.ok(template?.stages?.length, 'a project template should include stages');
+    assert.ok(template?.tasks?.length, 'a project template should include tasks');
+    const templatedResponse = await fetch(`${baseUrl}/api/admin/client-projects/projects`, {
+      method: 'POST', headers: adminHeaders,
+      body: JSON.stringify({ companyId: companyA.id, title: 'Templated project', description: 'Template regression', scope: '', startDate: '2026-11-03', targetCompletionDate: '2026-12-30', estimatedCompletionDate: '2027-01-05', category: template.category, priority: 'high', status: 'planning', templateId: template.id }),
+    });
+    assert.equal(templatedResponse.status, 201);
+    const templatedProject = await templatedResponse.json();
+    assert.equal(templatedProject.startDate, '2026-11-03');
+    assert.equal(templatedProject.priority, 'high');
+    assert.equal(templatedProject.stages.length, template.stages.length);
+    assert.equal(templatedProject.milestones.length, template.stages.length);
+    assert.equal(templatedProject.tasks.length, template.tasks.length);
+    const stageIds = new Set(templatedProject.stages.map((stage) => stage.id));
+    const milestoneIds = new Set(templatedProject.milestones.map((milestone) => milestone.id));
+    assert.ok(templatedProject.tasks.every((task) => stageIds.has(task.stageId) && milestoneIds.has(task.milestoneId)), 'template tasks should reference generated stages and milestones');
 
     const editProject = await fetch(`${baseUrl}/api/admin/client-projects/projects/${projectA.id}`, {
       method: 'PUT', headers: adminHeaders,
-      body: JSON.stringify({ title: 'Project A Updated', description: 'Updated description', scope: 'Expanded scope', startDate: '2026-11-01', targetCompletionDate: '2026-12-20', estimatedCompletionDate: '2026-12-23', status: 'in_progress' }),
+      body: JSON.stringify({ title: 'Project A Updated', description: 'Updated description', scope: 'Expanded scope', startDate: '2026-11-02', targetCompletionDate: '2026-12-20', estimatedCompletionDate: '2026-12-23', status: 'in_progress' }),
     });
     assert.equal(editProject.status, 200);
+    assert.equal((await editProject.json()).startDate, '2026-11-02', 'project edits should preserve the administrator-selected start date');
 
     const codeResponse = await fetch(`${baseUrl}/api/admin/client-projects/companies/${companyA.id}/access-code`, {
       method: 'POST', headers: adminHeaders, body: JSON.stringify({}),
@@ -303,6 +331,11 @@ test('SQLite Project Management API supports authenticated company/project workf
       body: JSON.stringify({ ...task, status: 'completed', completionPercentage: 100 }),
     });
     assert.equal(taskEdit.status, 200);
+    const approvalRequest = await fetch(`${baseUrl}/api/admin/client-projects/projects/${projectA.id}/milestones/${milestone.id}/approval`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ requestNote: 'Please review the completed milestone.' }),
+    });
+    assert.equal(approvalRequest.status, 201);
+    const firstApproval = await approvalRequest.json();
 
     const updateResponse = await fetch(`${baseUrl}/api/admin/client-projects/projects/${projectA.id}/updates`, {
       method: 'POST', headers: adminHeaders, body: JSON.stringify({ title: 'Progress update', body: 'The dashboard milestone is complete.' }),
@@ -335,7 +368,7 @@ test('SQLite Project Management API supports authenticated company/project workf
 
     const allProjects = await fetch(`${baseUrl}/api/admin/client-projects`, { headers: adminHeaders });
     assert.equal(allProjects.status, 200);
-    assert.equal((await allProjects.json()).projects.length, 3);
+    assert.equal((await allProjects.json()).projects.length, 4, 'the template regression project is included exactly once');
 
     const invalidClientLogin = await fetch(`${baseUrl}/api/client-portal/access`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'INVALID00000000' }),
@@ -355,7 +388,7 @@ test('SQLite Project Management API supports authenticated company/project workf
     assert.equal(clientSession.status, 200);
     const ownProjects = await fetch(`${baseUrl}/api/client-portal/projects`, { headers: clientHeaders });
     assert.equal(ownProjects.status, 200);
-    assert.deepEqual((await ownProjects.json()).projects.map((project) => project.id), [projectA.id]);
+    assert.deepEqual((await ownProjects.json()).projects.map((project) => project.id).sort(), [projectA.id, templatedProject.id].sort());
     assert.equal((await fetch(`${baseUrl}/api/client-portal/projects/${projectB.id}`, { headers: clientHeaders })).status, 404);
     const sharedResource = await fetch(`${baseUrl}/api/client-portal/projects/${projectA.id}/resources/${resource.id}/content`, { headers: clientHeaders });
     assert.equal(sharedResource.status, 200);
@@ -364,9 +397,44 @@ test('SQLite Project Management API supports authenticated company/project workf
     assert.equal(sharedUpload.status, 200);
     assert.equal(sharedUpload.headers.get('content-type'), 'image/png');
     assert.deepEqual(Buffer.from(await sharedUpload.arrayBuffer()), png);
+    assert.equal((await fetch(`${baseUrl}/api/client-portal/projects/${projectB.id}/resources/${resource.id}/content`, { headers: clientHeaders })).status, 404);
+    const revisionRequest = await fetch(`${baseUrl}/api/client-portal/projects/${projectA.id}/feedback`, {
+      method: 'POST', headers: { ...clientHeaders, 'Content-Type': 'application/json', 'X-CSRF-Token': clientPayload.csrfToken },
+      body: JSON.stringify({ kind: 'revision_request', message: 'Please adjust the dashboard spacing.', milestoneId: milestone.id }),
+    });
+    assert.equal(revisionRequest.status, 201);
+    const submittedFeedback = await revisionRequest.json();
+    assert.equal(submittedFeedback.kind, 'revision_request');
+    const adminResponse = await fetch(`${baseUrl}/api/admin/client-projects/feedback/${submittedFeedback.id}`, {
+      method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ status: 'responded', response: 'The spacing update is scheduled.' }),
+    });
+    assert.equal(adminResponse.status, 200);
+    assert.equal((await adminResponse.json()).adminResponse, 'The spacing update is scheduled.');
+    const clientProjectAfterResponse = await fetch(`${baseUrl}/api/client-portal/projects/${projectA.id}`, { headers: clientHeaders });
+    const clientProjectJson = await clientProjectAfterResponse.json();
+    assert.equal(clientProjectJson.feedback.find((entry) => entry.id === submittedFeedback.id)?.adminResponse, 'The spacing update is scheduled.');
+    assert.ok(clientProjectJson.activity.some((event) => event.eventType === 'client_revision_requested'));
+    assert.ok(clientProjectJson.activity.some((event) => event.eventType === 'client_feedback_reviewed'));
+    const approve = await fetch(`${baseUrl}/api/client-portal/approvals/${firstApproval.id}`, {
+      method: 'PATCH', headers: { ...clientHeaders, 'Content-Type': 'application/json', 'X-CSRF-Token': clientPayload.csrfToken }, body: JSON.stringify({ status: 'approved', comment: 'Reviewed and approved.' }),
+    });
+    assert.equal(approve.status, 200);
+    const secondApprovalRequest = await fetch(`${baseUrl}/api/admin/client-projects/projects/${projectA.id}/milestones/${milestone.id}/approval`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ requestNote: 'Please confirm the follow-up.' }),
+    });
+    assert.equal(secondApprovalRequest.status, 201);
+    const secondApproval = await secondApprovalRequest.json();
+    const rejectApproval = await fetch(`${baseUrl}/api/client-portal/approvals/${secondApproval.id}`, {
+      method: 'PATCH', headers: { ...clientHeaders, 'Content-Type': 'application/json', 'X-CSRF-Token': clientPayload.csrfToken }, body: JSON.stringify({ status: 'changes_requested', comment: 'One more adjustment is needed.' }),
+    });
+    assert.equal(rejectApproval.status, 200);
+    const clientAfterApproval = await fetch(`${baseUrl}/api/client-portal/projects/${projectA.id}`, { headers: clientHeaders });
+    const approvalsAfter = (await clientAfterApproval.json()).approvals;
+    assert.equal(approvalsAfter.find((approval) => approval.id === firstApproval.id)?.status, 'approved');
+    assert.equal(approvalsAfter.find((approval) => approval.id === secondApproval.id)?.status, 'changes_requested');
 
     const clientLogout = await fetch(`${baseUrl}/api/client-portal/logout`, {
-      method: 'POST', headers: { ...clientHeaders, 'X-CSRF-Token': clientPayload.csrfToken },
+      method: 'POST', headers: { ...clientHeaders, 'Content-Type': 'application/json', 'X-CSRF-Token': clientPayload.csrfToken },
     });
     assert.equal(clientLogout.status, 200);
     assert.equal((await fetch(`${baseUrl}/api/client-portal/projects`, { headers: clientHeaders })).status, 401);
@@ -381,6 +449,18 @@ test('SQLite Project Management API supports authenticated company/project workf
     });
     assert.equal(rotatedCode.status, 201);
     assert.equal((await fetch(`${baseUrl}/api/client-portal/projects`, { headers: { Cookie: secondClientCookie } })).status, 401);
+
+    const expiration = new Date(Date.now() + 5000).toISOString();
+    const expiringCodeResponse = await fetch(`${baseUrl}/api/admin/client-projects/companies/${companyB.id}/access-code`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ expiresAt: expiration }),
+    });
+    assert.equal(expiringCodeResponse.status, 201);
+    const expiringCode = (await expiringCodeResponse.json()).code;
+    await new Promise((resolve) => setTimeout(resolve, 5400));
+    const expiredLogin = await fetch(`${baseUrl}/api/client-portal/access`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: expiringCode }),
+    });
+    assert.equal(expiredLogin.status, 401);
 
     const revoke = await fetch(`${baseUrl}/api/admin/client-projects/companies/${companyA.id}/access-code`, {
       method: 'DELETE', headers: adminHeaders,

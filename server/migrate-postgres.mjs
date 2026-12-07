@@ -1,12 +1,11 @@
-import dotenv from 'dotenv';
+import { loadEnvironment } from './loadEnvironment.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPostgresPool } from './db.js';
 import { assertNonProductionDatabaseTarget } from './databaseTargetGuard.js';
 
-dotenv.config({ quiet: true });
-dotenv.config({ path: '.env.supabase.local', quiet: true });
+loadEnvironment();
 
 assertNonProductionDatabaseTarget();
 
@@ -16,7 +15,9 @@ const migrations = [
   { version: 1, name: 'initial_schema', file: '001_initial_schema.sql' },
   { version: 2, name: 'sqlite_import_ledger', file: '002_import_ledger.sql' },
 ];
+const telegramIntegrationsRequested = process.argv.includes('--apply-telegram-integrations');
 const projectManagementRequested = process.argv.includes('--apply-project-management');
+const businessAiProfileRequested = process.argv.includes('--apply-business-ai-profile');
 if (projectManagementRequested) {
   if (process.env.PROJECT_MANAGEMENT_MIGRATION_DATABASE_URL !== process.env.DATABASE_URL) {
     throw new Error('Project Management migration requires PROJECT_MANAGEMENT_MIGRATION_DATABASE_URL to be explicitly set to the approved target.');
@@ -27,6 +28,18 @@ if (projectManagementRequested) {
   migrations.push({ version: 6, name: 'client_project_category_priority', file: '006_client_project_category_priority.postgres.sql' });
   migrations.push({ version: 7, name: 'advanced_project_workspace', file: '007_advanced_project_workspace.postgres.sql' });
   migrations.push({ version: 8, name: 'project_management_privilege_hardening', file: '008_project_management_privilege_hardening.postgres.sql' });
+  migrations.push({ version: 9, name: 'project_management_automation', file: '009_project_management_automation.postgres.sql' });
+  migrations.push({ version: 10, name: 'project_stage_progress', file: '010_project_stage_progress.postgres.sql' });
+  migrations.push({ version: 11, name: 'project_progress_persistence', file: '011_project_progress_persistence.postgres.sql' });
+}
+if (telegramIntegrationsRequested) {
+  migrations.push({ version: 12, name: 'business_telegram_integrations', file: '012_business_telegram.postgres.sql' });
+}
+if (businessAiProfileRequested) {
+  if (process.env.BUSINESS_AI_PROFILE_MIGRATION_DATABASE_URL !== process.env.DATABASE_URL) {
+    throw new Error('Business AI profile migration requires BUSINESS_AI_PROFILE_MIGRATION_DATABASE_URL to be explicitly set to the approved target.');
+  }
+  migrations.push({ version: 13, name: 'business_ai_profile', file: '013_business_ai_profile.postgres.sql' });
 }
 const pool = await createPostgresPool();
 let client;
@@ -77,7 +90,7 @@ try {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   }
-  console.log(projectManagementRequested
+  console.log(telegramIntegrationsRequested || projectManagementRequested || businessAiProfileRequested
     ? 'Requested PostgreSQL migrations are current. No application records were imported.'
     : 'Core PostgreSQL migrations are current. Project Management migration was not requested; no application records were imported.');
 } catch (error) {

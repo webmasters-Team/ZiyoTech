@@ -1,10 +1,9 @@
-import dotenv from 'dotenv';
 import { parse as parseConnectionString } from 'pg-connection-string';
 import { createPostgresPool } from './db.js';
 import { assertNonProductionDatabaseTarget } from './databaseTargetGuard.js';
+import { loadEnvironment } from './loadEnvironment.js';
 
-dotenv.config({ quiet: true });
-dotenv.config({ path: '.env.supabase.local', quiet: true });
+loadEnvironment();
 
 let pool;
 try {

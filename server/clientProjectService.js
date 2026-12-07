@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import { getDb } from './db.js';
 import { deleteProjectMedia, readProjectMedia, storeProjectMedia } from './supabaseProjectStorage.js';
+import {
+  calculateAutomaticStageProgress, calculateOverallProjectProgress, calculateStageProgress,
+  calculateWeightedProgress, validateProgressMode, validateProgressPercentage, validateStageWeight,
+} from './progressCalculation.js';
+export {
+  calculateAutomaticStageProgress, calculateOverallProjectProgress, calculateStageProgress,
+  calculateWeightedProgress, validateProgressMode, validateProgressPercentage, validateStageWeight,
+} from './progressCalculation.js';
 
 const db = getDb();
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -41,8 +49,14 @@ function generateAccessCode() {
   return output;
 }
 
+export function normalizeClientAccessCode(code) {
+  return typeof code === 'string'
+    ? code.trim().replace(/\s+/g, '').toUpperCase()
+    : '';
+}
+
 export function isValidAccessCodeFormat(code) {
-  return typeof code === 'string' && /^[A-Z0-9]{10,15}$/i.test(code.trim());
+  return /^[A-Z0-9]{10,15}$/.test(normalizeClientAccessCode(code));
 }
 
 export async function consumeClientAccessAttempt(identity) {
@@ -60,31 +74,26 @@ export async function consumeClientAccessAttempt(identity) {
   return Number(result?.attemptCount || 0) <= 8;
 }
 
-export function calculateWeightedProgress(items) {
-  const valid = (Array.isArray(items) ? items : []).filter((item) =>
-    Number.isFinite(Number(item?.weight)) && Number(item.weight) > 0 && Number.isFinite(Number(item?.completionPercentage)));
-  const totalWeight = valid.reduce((sum, item) => sum + Number(item.weight), 0);
-  if (!totalWeight) return 0;
-  const weighted = valid.reduce((sum, item) => sum + Number(item.weight) * Math.max(0, Math.min(100, Number(item.completionPercentage))), 0);
-  return Math.round((weighted / totalWeight) * 10) / 10;
-}
-
 function normalizeTask(task) {
   return {
     ...task,
+    dueDate: companyDate(task.dueDate, true),
+    completedAt: task.completedAt ? companyDate(task.completedAt) : null,
     weight: Number(task.weight),
-    completionPercentage: task.status === 'completed' ? 100 : Number(task.completion_percentage || 0),
+    completionPercentage: Number(task.completionPercentage),
   };
 }
 
 function milestoneCompletion(milestone, tasks) {
-  const children = tasks.filter((task) => task.milestone_id === milestone.id).map(normalizeTask);
+  const milestoneId = milestone.milestoneId ?? milestone.id;
+  const children = tasks.filter((task) => (task.milestoneId ?? task.milestone_id) === milestoneId).map(normalizeTask);
   if (children.length) return calculateWeightedProgress(children);
   return 0;
 }
 
 function milestoneStatus(milestone, tasks, now = new Date()) {
-  const children = tasks.filter((task) => task.milestone_id === milestone.id);
+  const milestoneId = milestone.milestoneId ?? milestone.id;
+  const children = tasks.filter((task) => (task.milestoneId ?? task.milestone_id) === milestoneId);
   const completion = milestoneCompletion(milestone, tasks);
   if (completion >= 100) return 'completed';
   if (children.some((task) => task.status === 'blocked')) return 'blocked';
@@ -101,9 +110,18 @@ async function logActivity({ companyId, projectId, actorId, eventType, entityTyp
     .run(crypto.randomUUID(), companyId, projectId || null, actorId, eventType, entityType, entityId || null, JSON.stringify(metadata), clientVisible);
 }
 
-function companyDate(value) {
+function companyDate(value, isDateColumn = false) {
   if (!value) return null;
-  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  const fromDate = (key) => key;
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return null;
+    return fromDate(value.toISOString().slice(0, 10));
+  }
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return fromDate(text.slice(0, 10));
+  const parsed = new Date(text);
+  return Number.isFinite(parsed.getTime()) ? fromDate(parsed.toISOString().slice(0, 10)) : null;
 }
 
 async function createDefaultStages(projectId, startDate) {
@@ -120,12 +138,20 @@ async function stageBelongsToProject(stageId, projectId) {
 }
 
 export async function syncProjectStages(projectId) {
-  const stages = await db.prepare('SELECT id, status, completion_percentage AS completionPercentage FROM client_project_stages WHERE project_id = ? ORDER BY stage_order').all(projectId);
+  const stages = await db.prepare(`SELECT id, status, progress_mode AS progressMode,
+      completion_percentage AS completionPercentage
+    FROM client_project_stages WHERE project_id = ? ORDER BY stage_order`).all(projectId);
   for (const stage of stages) {
+    if (stage.progressMode !== 'automatic') continue;
     const tasks = await db.prepare('SELECT weight, status, completion_percentage AS completionPercentage FROM client_project_tasks WHERE stage_id = ?').all(stage.id);
-    if (!tasks.length) continue;
+    if (!tasks.length) {
+      await db.prepare(`UPDATE client_project_stages SET completion_percentage = 0,
+        status = 'upcoming', progress_updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?`).run(stage.id);
+      continue;
+    }
     const completion = calculateWeightedProgress(tasks.map((task) => ({ ...task, completionPercentage: task.status === 'completed' ? 100 : Number(task.completionPercentage) })));
-    const status = completion >= 100 ? 'completed' : tasks.some((task) => task.status === 'blocked') ? 'blocked' : completion > 0 || tasks.some((task) => task.status === 'in_progress') ? 'in_progress' : 'upcoming';
+    const status = completion >= 100 ? 'completed' : tasks.some((task) => task.status === 'blocked') ? 'blocked' : completion > 0 || tasks.some((task) => task.status === 'in_progress' || task.status === 'under_review') ? 'in_progress' : 'upcoming';
     const completedAt = status === 'completed' ? new Date().toISOString() : null;
     await db.prepare(`UPDATE client_project_stages SET completion_percentage = ?, status = ?,
       completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, ?) ELSE NULL END,
@@ -133,7 +159,7 @@ export async function syncProjectStages(projectId) {
       .run(completion, status, status, completedAt, stage.id);
     if (stage.status !== 'completed' && status === 'completed') {
       const project = await db.prepare('SELECT company_id AS companyId FROM client_projects WHERE id = ?').get(projectId);
-      await logActivity({ companyId: project.companyId, projectId, eventType: 'development_stage_completed', entityType: 'stage', entityId: stage.id, clientVisible: true });
+      await logActivity({ companyId: project.companyId, projectId, eventType: 'development_stage_completed', entityType: 'stage', entityId: stage.id, clientVisible: false });
     }
   }
   return db.prepare(`SELECT id, project_id AS projectId, title, description, stage_order AS stageOrder, status,
@@ -163,6 +189,22 @@ export async function recordProgressSnapshot(projectId, source = 'project_update
     (id, project_id, planned_percentage, actual_percentage, source) VALUES (?, ?, ?, ?, ?)`)
     .run(crypto.randomUUID(), projectId, planned, actual, source);
   return { plannedPercentage: planned, actualPercentage: actual };
+}
+
+async function persistDraftProjectProgress(projectId, actorId, source, { incrementAutomaticRevisions = false } = {}) {
+  const stages = await db.prepare('SELECT weight, completion_percentage AS completionPercentage FROM client_project_stages WHERE project_id = ? ORDER BY stage_order').all(projectId);
+  const overall = calculateOverallProjectProgress(stages);
+  if (incrementAutomaticRevisions) {
+    await db.prepare(`UPDATE client_project_stages SET progress_revision = progress_revision + 1,
+      progress_version = progress_version + 1 WHERE project_id = ? AND progress_mode = 'automatic'`).run(projectId);
+  }
+  await db.prepare(`UPDATE client_projects SET draft_completion_percentage = ?, draft_progress_updated_at = CURRENT_TIMESTAMP,
+    draft_progress_updated_by = ?, progress_revision = progress_revision + 1, progress_version = progress_version + 1,
+    updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?`).run(overall, actorId, actorId, projectId);
+  await db.prepare(`INSERT INTO client_project_progress_history
+    (id, project_id, planned_percentage, actual_percentage, draft_actual_percentage, source, is_published)
+    VALUES (?, ?, 0, ?, ?, ?, FALSE)`).run(crypto.randomUUID(), projectId, overall, overall, source);
+  return overall;
 }
 
 export async function createCompany(data, actorId) {
@@ -321,7 +363,7 @@ export async function revokeCompanyAccessCode(companyId, actorId) {
 
 export async function findCompanyForAccessCode(code) {
   if (!isValidAccessCodeFormat(code)) return null;
-  const verifierHash = accessCodeVerifier(code.trim().toUpperCase());
+  const verifierHash = accessCodeVerifier(normalizeClientAccessCode(code));
   const now = new Date().toISOString();
   return await db.prepare(`SELECT c.id, c.company_name AS companyName FROM client_company_access_codes a
     JOIN client_companies c ON c.id = a.company_id
@@ -330,7 +372,7 @@ export async function findCompanyForAccessCode(code) {
 
 export async function createClientSessionForAccessCode(code) {
   if (!isValidAccessCodeFormat(code)) return null;
-  const verifierHash = accessCodeVerifier(code.trim().toUpperCase());
+  const verifierHash = accessCodeVerifier(normalizeClientAccessCode(code));
   const now = new Date().toISOString();
   return db.transaction(async () => {
     const company = await db.prepare(`SELECT c.id, c.company_name AS companyName FROM client_company_access_codes a
@@ -440,19 +482,134 @@ export async function searchAdminProjects({ search = '', status = '', limit = 6 
   return projects.filter(Boolean);
 }
 
+const BUILTIN_PROJECT_TEMPLATES = [
+  { id: 'builtin-website', key: 'website-development', name: 'Website Development', description: 'Discovery, design, build, QA and delivery.', category: 'website', stages: [{ title: 'Planning & Requirements', weight: 10 }, { title: 'UI/UX Design', weight: 20 }, { title: 'Frontend Development', weight: 25 }, { title: 'Backend Development', weight: 25 }, { title: 'Testing & Quality Assurance', weight: 15 }, { title: 'Deployment & Delivery', weight: 5 }], tasks: ['Requirements workshop', 'Information architecture', 'Wireframes and approved design', 'Responsive frontend implementation', 'CMS or backend integration', 'Cross-browser QA', 'Production deployment'] },
+  { id: 'builtin-ecommerce', key: 'ecommerce-development', name: 'E-commerce Development', description: 'Catalog, storefront, checkout and launch.', category: 'ecommerce', stages: [{ title: 'Discovery & Catalog Planning', weight: 10 }, { title: 'Storefront Design', weight: 20 }, { title: 'Commerce Development', weight: 30 }, { title: 'Payments & Integrations', weight: 20 }, { title: 'Testing & Launch', weight: 20 }], tasks: ['Catalog requirements', 'Storefront wireframes', 'Product and category implementation', 'Payment integration', 'Inventory or shipping integration', 'Checkout QA', 'Production launch'] },
+  { id: 'builtin-mobile', key: 'mobile-app-development', name: 'Mobile Application Development', description: 'Mobile product design, implementation and release.', category: 'mobile', stages: [{ title: 'Discovery & Architecture', weight: 10 }, { title: 'UX and Product Design', weight: 20 }, { title: 'Application Development', weight: 35 }, { title: 'Integrations', weight: 15 }, { title: 'Testing & Store Release', weight: 20 }], tasks: ['Product requirements', 'Platform architecture', 'Interactive product design', 'Core feature implementation', 'API integrations', 'Device and regression testing', 'Store release preparation'] },
+  { id: 'builtin-crm', key: 'crm-erp-development', name: 'CRM and ERP Development', description: 'Operational workflow, modules and rollout.', category: 'business', stages: [{ title: 'Process Discovery', weight: 15 }, { title: 'System Architecture', weight: 15 }, { title: 'Core Modules', weight: 30 }, { title: 'Integrations & Reports', weight: 20 }, { title: 'Testing & Rollout', weight: 20 }], tasks: ['Workflow and role mapping', 'Data model architecture', 'Core module implementation', 'Access and permissions', 'Integration and reporting', 'Data migration QA', 'User rollout'] },
+  { id: 'builtin-ai', key: 'ai-integration', name: 'AI Integration', description: 'AI readiness, implementation and monitoring.', category: 'ai', stages: [{ title: 'Use-case Discovery', weight: 15 }, { title: 'Data and Prompt Design', weight: 20 }, { title: 'AI Integration', weight: 30 }, { title: 'Evaluation & Safety', weight: 20 }, { title: 'Deployment & Monitoring', weight: 15 }], tasks: ['Use-case and success criteria', 'Data readiness review', 'Prompt or agent design', 'API integration', 'Evaluation harness', 'Safety review', 'Monitoring and deployment'] },
+  { id: 'builtin-custom', key: 'custom-software-development', name: 'Custom Software Development', description: 'Flexible custom engineering workflow.', category: 'custom', stages: [{ title: 'Discovery & Requirements', weight: 15 }, { title: 'Architecture & Design', weight: 20 }, { title: 'Core Development', weight: 35 }, { title: 'Integration & Testing', weight: 20 }, { title: 'Delivery', weight: 10 }], tasks: ['Requirements workshop', 'Technical architecture', 'Core implementation', 'Integration', 'Regression testing', 'Documentation', 'Delivery and handover'] },
+  { id: 'builtin-blank', key: 'blank-custom-project', name: 'Blank Custom Project', description: 'No preset stages or tasks.', category: 'blank', stages: [], tasks: [] },
+];
+
+function normalizeTemplateData(templateData) {
+  const source = templateData && typeof templateData === 'object' ? templateData : {};
+  const stages = Array.isArray(source.stages) ? source.stages.map((stage, index) => ({
+    title: String(stage?.title || stage || '').trim().slice(0, 160),
+    weight: Math.max(0, Math.min(100, Number(stage?.weight ?? 0))),
+  })).filter((stage) => stage.title) : [];
+  const tasks = Array.isArray(source.tasks) ? source.tasks.map((task) => typeof task === 'string'
+    ? { title: task, weight: 1 }
+    : { title: String(task?.title || '').trim().slice(0, 160), weight: Math.max(0, Number(task?.weight ?? 1) || 1) }
+  ).filter((task) => task.title) : [];
+  return { stages, tasks };
+}
+
+export async function getProjectTemplates() {
+  try {
+    const rows = await db.prepare(`SELECT id, template_key AS templateKey, name, description, category,
+      template_data AS templateData, is_builtin AS isBuiltin, created_at AS createdAt
+      FROM client_project_templates ORDER BY is_builtin DESC, name`).all();
+    return rows.map((row) => ({
+      id: row.id,
+      key: row.templateKey,
+      name: row.name,
+      description: row.description,
+      category: row.category,
+      isBuiltin: Boolean(row.isBuiltin),
+      ...normalizeTemplateData(row.templateData),
+    }));
+  } catch (error) {
+    const missingTable = error?.code === '42P01' || (db.dialect === 'sqlite' && error?.code === 'SQLITE_ERROR' && /no such table/i.test(error?.message || ''));
+    if (!missingTable) throw error;
+    return BUILTIN_PROJECT_TEMPLATES.map((template) => ({ ...template, ...normalizeTemplateData(template) }));
+  }
+}
+
+export async function saveProjectTemplate(data, actorId) {
+  const name = String(data?.name || '').trim();
+  if (!name) throw new Error('Template name is required.');
+  const templateData = normalizeTemplateData(data);
+  const id = crypto.randomUUID();
+  const key = `custom-${crypto.randomUUID()}`;
+  await db.prepare(`INSERT INTO client_project_templates
+    (id, template_key, name, description, category, template_data, is_builtin, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)`)
+    .run(id, key, name, String(data?.description || '').trim(), String(data?.category || 'custom').trim().slice(0, 80), JSON.stringify(templateData), actorId);
+  return { id, key, name, description: String(data?.description || '').trim(), category: String(data?.category || 'custom').trim(), isBuiltin: false, ...templateData };
+}
+
+async function getProjectTemplate(templateIdOrKey) {
+  const value = String(templateIdOrKey || '').trim();
+  if (!value) return null;
+  try {
+    const row = await db.prepare(`SELECT id, template_key AS templateKey, name, description, category,
+      template_data AS templateData, is_builtin AS isBuiltin FROM client_project_templates
+      WHERE id = ? OR template_key = ?`).get(value, value);
+    if (row) return { id: row.id, key: row.templateKey, name: row.name, description: row.description,
+      category: row.category, isBuiltin: Boolean(row.isBuiltin), ...normalizeTemplateData(row.templateData) };
+  } catch (error) {
+    const missingTable = error?.code === '42P01' || (db.dialect === 'sqlite' && error?.code === 'SQLITE_ERROR' && /no such table/i.test(error?.message || ''));
+    if (!missingTable) throw error;
+  }
+  const builtin = BUILTIN_PROJECT_TEMPLATES.find((template) => template.id === value || template.key === value);
+  return builtin ? { ...builtin, ...normalizeTemplateData(builtin) } : null;
+}
+
+async function applyTemplateContent(projectId, companyId, actorId, template) {
+  const config = normalizeTemplateData(template);
+  if (!config.stages.length) return;
+  const stageIds = [];
+  const milestoneIds = [];
+  for (const [index, stage] of config.stages.entries()) {
+    const stageId = crypto.randomUUID();
+    await db.prepare(`INSERT INTO client_project_stages
+      (id, project_id, title, description, stage_order, status, start_date, weight, client_visible)
+      VALUES (?, ?, ?, '', ?, ?, NULL, ?, TRUE)`)
+      .run(stageId, projectId, stage.title, index + 1, index === 0 ? 'in_progress' : 'upcoming', stage.weight);
+    stageIds.push(stageId);
+    const milestoneId = crypto.randomUUID();
+    await db.prepare(`INSERT INTO client_project_milestones
+      (id, project_id, title, description, weight, start_date, due_date, client_visible)
+      VALUES (?, ?, ?, '', ?, NULL, NULL, TRUE)`)
+      .run(milestoneId, projectId, stage.title, stage.weight);
+    milestoneIds.push(milestoneId);
+  }
+  for (const [index, task] of config.tasks.entries()) {
+    const stageIndex = stageIds.length ? index % stageIds.length : 0;
+    const milestoneId = milestoneIds[stageIndex];
+    if (!milestoneId) continue;
+    await db.prepare(`INSERT INTO client_project_tasks
+      (id, project_id, milestone_id, stage_id, title, description, weight, status,
+       completion_percentage, due_date, development_notes, blocker, priority, assigned_to, checklist, completed_at)
+      VALUES (?, ?, ?, ?, ?, '', ?, 'upcoming', 0, NULL, '', '', 'normal', NULL, '[]', NULL)`)
+      .run(crypto.randomUUID(), projectId, milestoneId, stageIds[stageIndex] || null, task.title, Number(task.weight) || 1);
+  }
+  await logActivity({ companyId, projectId, actorId, eventType: 'project_template_applied', entityType: 'template', entityId: template?.id || null });
+  await syncProjectStages(projectId);
+  await recordProgressSnapshot(projectId, 'template_applied');
+}
+
 export async function createProject(data, actorId) {
   const company = await db.prepare("SELECT id, created_at AS createdAt FROM client_companies WHERE id = ? AND status = 'active'").get(data.companyId);
   if (!company) return null;
   if (data.assignedManagerId && !await isAssignableProjectManager(data.assignedManagerId)) throw new Error('Invalid project manager.');
   const id = crypto.randomUUID();
-  const startDate = companyDate(company.createdAt);
+  const startDate = data.startDate || companyDate(company.createdAt);
+  const template = data.templateId || data.templateKey
+    ? await getProjectTemplate(data.templateId || data.templateKey)
+    : null;
   await db.transaction(async () => {
     await db.prepare(`INSERT INTO client_projects (id, company_id, title, description, scope, status, start_date,
       target_completion_date, estimated_completion_date, assigned_manager_id, category, priority, impact, created_by, updated_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, data.companyId, data.title, data.description || '', data.scope || '', data.status || 'planning', startDate,
         data.targetCompletionDate || null, data.estimatedCompletionDate || null, data.assignedManagerId || null, data.category || 'general', data.priority || 'normal', data.impact || 'standard', actorId, actorId);
-    await createDefaultStages(id, startDate);
+    if (template) {
+      await applyTemplateContent(id, data.companyId, actorId, template);
+    } else {
+      await createDefaultStages(id, startDate);
+    }
     await logActivity({ companyId: data.companyId, projectId: id, actorId, eventType: 'project_created', entityType: 'project', entityId: id });
     await recordProgressSnapshot(id, 'project_created');
   })();
@@ -460,7 +617,7 @@ export async function createProject(data, actorId) {
 }
 
 export async function updateProject(projectId, data, actorId) {
-  const existing = await db.prepare(`SELECT p.company_id AS companyId, p.status, c.created_at AS companyCreatedAt
+  const existing = await db.prepare(`SELECT p.company_id AS companyId, p.status
     FROM client_projects p JOIN client_companies c ON c.id = p.company_id WHERE p.id = ?`).get(projectId);
   if (!existing) return null;
   if (data.assignedManagerId && !await isAssignableProjectManager(data.assignedManagerId)) throw new Error('Invalid project manager.');
@@ -469,7 +626,6 @@ export async function updateProject(projectId, data, actorId) {
       target_completion_date = ?, estimated_completion_date = ?, actual_completion_date = ?, assigned_manager_id = ?, category = ?, priority = ?, impact = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`).run(data.title, data.description || '', data.scope || '', data.status, data.startDate || null, data.targetCompletionDate || null,
       data.estimatedCompletionDate || null, data.actualCompletionDate || null, data.assignedManagerId || null, data.category || 'general', data.priority || 'normal', data.impact || 'standard', actorId, projectId);
-    await db.prepare('UPDATE client_projects SET start_date = ? WHERE id = ?').run(companyDate(existing.companyCreatedAt), projectId);
     const statusChanged = existing.status !== data.status;
     await logActivity({ companyId: existing.companyId, projectId, actorId, eventType: statusChanged ? 'project_status_changed' : 'project_updated', entityType: 'project', entityId: projectId, clientVisible: statusChanged });
     await recordProgressSnapshot(projectId, 'project_updated');
@@ -510,17 +666,20 @@ export async function createTask(projectId, milestoneId, data, actorId) {
     JOIN client_projects p ON p.id = m.project_id WHERE m.id = ? AND m.project_id = ?`).get(milestoneId, projectId);
   if (!milestone) return null;
   if (data.stageId && !await stageBelongsToProject(data.stageId, projectId)) throw new Error('Choose a development stage belonging to this project.');
+  const progress = validateTaskProgress(data);
+  const completion = progress.completion;
   const id = crypto.randomUUID();
   await db.transaction(async () => {
-    await db.prepare(`INSERT INTO client_project_tasks (id, project_id, milestone_id, stage_id, title, description, weight,
-      status, completion_percentage, due_date, development_notes, blocker, completed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, projectId, milestoneId, data.stageId || null, data.title, data.description || '', data.weight, data.status || 'upcoming',
-        data.status === 'completed' ? 100 : data.status === 'upcoming' ? 0 : Number(data.completionPercentage || 0), data.dueDate || null,
+    await db.prepare(`INSERT INTO client_project_tasks
+      (id, project_id, milestone_id, stage_id, title, description, weight, status,
+       completion_percentage, due_date, development_notes, blocker, priority, assigned_to, checklist, completed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', NULL, '[]', ?)`)
+      .run(id, projectId, milestoneId, data.stageId || null, data.title, data.description || '', progress.weight,
+        data.status || 'upcoming', progress.completion, data.dueDate || null,
         data.developmentNotes || '', data.blocker || '', data.status === 'completed' ? new Date().toISOString() : null);
     await logActivity({ companyId: milestone.companyId, projectId, actorId, eventType: 'task_created', entityType: 'task', entityId: id });
     await syncProjectStages(projectId);
-    await recordProgressSnapshot(projectId, 'task_created');
+    await persistDraftProjectProgress(projectId, actorId, 'task_created', { incrementAutomaticRevisions: true });
   })();
   return getAdminProject(projectId);
 }
@@ -533,23 +692,26 @@ export async function updateTask(projectId, taskId, data, actorId) {
   const previousMilestoneStatus = beforeProject?.milestones.find((milestone) => milestone.id === task.milestoneId)?.status;
   const stageId = data.stageId === undefined ? task.stageId : data.stageId || null;
   if (stageId && !await stageBelongsToProject(stageId, projectId)) throw new Error('Choose a development stage belonging to this project.');
-  const completion = data.status === 'completed' ? 100 : data.status === 'upcoming' ? 0 : Number(data.completionPercentage || 0);
+  const progress = validateTaskProgress(data);
+  const completion = progress.completion;
   await db.transaction(async () => {
     await db.prepare(`UPDATE client_project_tasks SET title = ?, description = ?, weight = ?, status = ?, stage_id = ?,
       completion_percentage = ?, due_date = ?, development_notes = ?, blocker = ?,
-      completed_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND project_id = ?`)
-      .run(data.title, data.description || '', data.weight, data.status, stageId, completion, data.dueDate || null,
+      completed_at = ?, progress_version = progress_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND project_id = ?`)
+      .run(data.title, data.description || '', progress.weight, data.status || 'upcoming', stageId, completion, data.dueDate || null,
         data.developmentNotes || '', data.blocker || '', data.status === 'completed' ? new Date().toISOString() : null, taskId, projectId);
     await logActivity({ companyId: task.companyId, projectId, actorId, eventType: 'task_updated', entityType: 'task', entityId: taskId });
     await syncProjectStages(projectId);
-    await recordProgressSnapshot(projectId, 'task_updated');
+    await persistDraftProjectProgress(projectId, actorId, 'task_updated', { incrementAutomaticRevisions: true });
   })();
   const updated = await getAdminProject(projectId);
   const completedMilestone = updated?.milestones.find((milestone) => milestone.id === task.milestoneId);
   if (previousMilestoneStatus !== 'completed' && completedMilestone?.status === 'completed' && completedMilestone.clientVisible !== false) {
-    await db.prepare(`INSERT INTO client_project_updates (id, project_id, author_id, title, body, client_visible)
-      SELECT ?, ?, ?, ?, ?, TRUE`).run(crypto.randomUUID(), projectId, actorId, 'Milestone completed', 'A project milestone has been completed.');
-    await logActivity({ companyId: task.companyId, projectId, actorId, eventType: 'milestone_completed', entityType: 'milestone', entityId: task.milestoneId, clientVisible: true });
+    await db.transaction(async () => {
+      await db.prepare(`INSERT INTO client_project_updates (id, project_id, author_id, title, body, client_visible)
+        SELECT ?, ?, ?, ?, ?, FALSE`).run(crypto.randomUUID(), projectId, actorId, 'Milestone completed', 'A project milestone has been completed.');
+      await logActivity({ companyId: task.companyId, projectId, actorId, eventType: 'milestone_completed', entityType: 'milestone', entityId: task.milestoneId, clientVisible: false });
+    })();
   }
   return updated;
 }
@@ -579,34 +741,39 @@ export async function createProjectUpdate(projectId, { title, body, stageId = nu
 export async function createProjectStage(projectId, data, actorId) {
   const project = await db.prepare('SELECT company_id AS companyId FROM client_projects WHERE id = ?').get(projectId);
   if (!project) return null;
+  const weight = validateStageWeight(data.weight);
+  const completion = data.progressMode === 'manual' ? validateProgressPercentage(data.completionPercentage || 0, 'Stage completion') : 0;
+  const progressMode = data.progressMode === 'automatic' ? 'automatic' : 'manual';
   const order = Number((await db.prepare('SELECT COALESCE(MAX(stage_order), 0) AS maxOrder FROM client_project_stages WHERE project_id = ?').get(projectId))?.maxOrder || 0) + 1;
   const id = crypto.randomUUID();
   await db.transaction(async () => {
-    await db.prepare(`INSERT INTO client_project_stages (id, project_id, title, description, stage_order, status, start_date, due_date, client_visible)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, projectId, data.title, data.description || '', order, data.status || 'upcoming', data.startDate || null, data.dueDate || null, data.clientVisible !== false);
+    await db.prepare('INSERT INTO client_project_stages (id, project_id, title, description, stage_order, status, start_date, due_date, client_visible, completion_percentage, weight, progress_mode, admin_notes, progress_updated_at, progress_updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)').run(id, projectId, data.title, data.description || '', order, data.status || 'upcoming', data.startDate || null, data.dueDate || null, data.clientVisible !== false, completion, weight, progressMode, String(data.adminNotes || ''), actorId);
+    await db.prepare('UPDATE client_project_stages SET progress_revision = progress_revision + 1, progress_updated_at = CURRENT_TIMESTAMP, progress_updated_by = ? WHERE id = ?').run(actorId, id);
+    await db.prepare('UPDATE client_projects SET updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?').run(actorId, projectId);
+    await db.prepare('UPDATE client_project_stages SET progress_version = progress_version + 1 WHERE id = ?').run(id);
     await logActivity({ companyId: project.companyId, projectId, actorId, eventType: 'development_stage_created', entityType: 'stage', entityId: id });
-  })();
+    await syncProjectStages(projectId);
+    await persistDraftProjectProgress(projectId, actorId, 'stage_created');
+  });
   return getAdminProject(projectId);
 }
 
 export async function updateProjectStage(projectId, stageId, data, actorId) {
-  const stage = await db.prepare(`SELECT id, status FROM client_project_stages WHERE id = ? AND project_id = ?`).get(stageId, projectId);
+  const stage = await db.prepare('SELECT id, status, completion_percentage AS completionPercentage FROM client_project_stages WHERE id = ? AND project_id = ?').get(stageId, projectId);
   if (!stage) return null;
+  const weight = validateStageWeight(data.weight);
+  const progressMode = data.progressMode === 'automatic' ? 'automatic' : 'manual';
+  const completion = progressMode === 'manual' ? validateProgressPercentage(data.completionPercentage || 0, 'Stage completion') : Number(stage.completionPercentage || 0);
   await db.transaction(async () => {
     await db.prepare(`UPDATE client_project_stages SET title = ?, description = ?, status = ?, start_date = ?, due_date = ?, client_visible = ?,
-      completion_percentage = ?, completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, CURRENT_TIMESTAMP) ELSE NULL END,
-      updated_at = CURRENT_TIMESTAMP WHERE id = ? AND project_id = ?`)
-      .run(data.title, data.description || '', data.status, data.startDate || null, data.dueDate || null, data.clientVisible !== false,
-        Number(data.completionPercentage || 0), data.status, stageId, projectId);
-    if (stage.status !== 'completed' && data.status === 'completed') {
-      await db.prepare(`INSERT INTO client_project_updates (id, project_id, author_id, title, body, stage_id, client_visible)
-        VALUES (?, ?, ?, ?, ?, ?, TRUE)`)
-        .run(crypto.randomUUID(), projectId, actorId, 'Development stage completed', 'A development stage has been completed.', stageId);
-      await logActivity({ companyId: (await db.prepare('SELECT company_id AS companyId FROM client_projects WHERE id = ?').get(projectId)).companyId, projectId, actorId, eventType: 'development_stage_completed', entityType: 'stage', entityId: stageId, clientVisible: true });
-    }
+      completion_percentage = ?, weight = ?, progress_mode = ?, admin_notes = ?, progress_updated_at = CURRENT_TIMESTAMP,
+      progress_updated_by = ?, progress_revision = progress_revision + 1, progress_version = progress_version + 1,
+      completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, CURRENT_TIMESTAMP) ELSE NULL END,
+      updated_at = CURRENT_TIMESTAMP WHERE id = ? AND project_id = ?`).run(data.title, data.description || '', data.status, data.startDate || null, data.dueDate || null, data.clientVisible !== false,
+        completion, weight, progressMode, String(data.adminNotes || ''), actorId, data.status, stageId, projectId);
+    if (progressMode === 'automatic') await syncProjectStages(projectId);
+    await persistDraftProjectProgress(projectId, actorId, 'stage_updated');
   })();
-  await syncProjectStages(projectId);
   return getAdminProject(projectId);
 }
 
@@ -643,7 +810,7 @@ export async function submitClientFeedback(companyId, projectId, { milestoneId =
       VALUES (?, ?, ?, ?, ?, ?)`)
       .run(id, companyId, projectId, milestoneId, kind, message.trim());
     await db.prepare(`INSERT INTO client_project_activity_logs (id, company_id, project_id, actor_type, event_type, entity_type, entity_id, client_visible)
-      VALUES (?, ?, ?, 'client', ?, 'feedback', ?, FALSE)`)
+      VALUES (?, ?, ?, 'client', ?, 'feedback', ?, TRUE)`)
       .run(crypto.randomUUID(), companyId, projectId, kind === 'revision_request' ? 'client_revision_requested' : 'client_feedback_submitted', id);
   })();
   return db.prepare(`SELECT id, project_id AS projectId, milestone_id AS milestoneId, kind, message, status,
@@ -651,11 +818,15 @@ export async function submitClientFeedback(companyId, projectId, { milestoneId =
 }
 
 export async function respondToClientFeedback(feedbackId, { status, response }, actorId) {
-  const updated = await db.prepare(`UPDATE client_project_feedback SET status = ?, admin_response = ?, responded_by = ?,
-    responded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, project_id AS projectId, company_id AS companyId`)
-    .get(status, response.trim(), actorId, feedbackId);
+  let updated = null;
+  await db.transaction(async () => {
+    updated = await db.prepare(`UPDATE client_project_feedback SET status = ?, admin_response = ?, responded_by = ?,
+      responded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, company_id AS companyId, project_id AS projectId, milestone_id AS milestoneId`)
+      .get(status, response.trim(), actorId, feedbackId);
+    if (!updated) return;
+    await logActivity({ companyId: updated.companyId, projectId: updated.projectId, actorId, eventType: 'client_feedback_reviewed', entityType: 'feedback', entityId: updated.id, clientVisible: true });
+  })();
   if (!updated) return null;
-  await logActivity({ companyId: updated.companyId, projectId: updated.projectId, actorId, eventType: 'client_feedback_reviewed', entityType: 'feedback', entityId: updated.id });
   return db.prepare(`SELECT id, project_id AS projectId, milestone_id AS milestoneId, kind, message, status,
     admin_response AS adminResponse, responded_at AS respondedAt, created_at AS createdAt FROM client_project_feedback WHERE id = ?`).get(feedbackId);
 }
@@ -679,7 +850,7 @@ export async function requestMilestoneApproval(projectId, milestoneId, requestNo
 export async function resolveMilestoneApproval(companyId, approvalId, { status, comment }) {
   const updated = await db.prepare(`UPDATE client_project_milestone_approvals SET status = ?, client_comment = ?, resolved_at = CURRENT_TIMESTAMP
     WHERE id = ? AND company_id = ? AND status = 'pending' RETURNING id, project_id AS projectId, milestone_id AS milestoneId`)
-    .get(status, comment.trim(), approvalId, companyId);
+    .get(status, String(comment || '').trim(), approvalId, companyId);
   if (!updated) return null;
   await db.prepare(`INSERT INTO client_project_activity_logs (id, company_id, project_id, actor_type, event_type, entity_type, entity_id, client_visible)
     VALUES (?, ?, ?, 'client', ?, 'approval', ?, TRUE)`)
@@ -701,6 +872,8 @@ async function getProjectData(projectId, { includePrivate = false } = {}) {
     c.logo_url AS companyLogoUrl, c.created_at AS companyCreatedAt, p.title, p.description, p.scope, p.status, p.category, p.priority,
     p.impact,
     p.assigned_manager_id AS assignedManagerId, COALESCE(NULLIF(manager.full_name, ''), manager.email, '') AS assignedManagerName,
+    p.draft_completion_percentage AS draftCompletionPercentage, p.published_completion_percentage AS publishedCompletionPercentage,
+    p.progress_revision AS progressRevision, p.progress_published_revision AS progressPublishedRevision,
     p.start_date AS startDate, p.target_completion_date AS targetCompletionDate,
     p.estimated_completion_date AS estimatedCompletionDate, p.actual_completion_date AS actualCompletionDate,
     p.created_at AS createdAt, p.updated_at AS updatedAt FROM client_projects p
@@ -714,8 +887,9 @@ async function getProjectData(projectId, { includePrivate = false } = {}) {
     db.prepare(`SELECT id, milestone_id AS milestoneId, stage_id AS stageId, title, description, weight, status,
       completion_percentage AS completionPercentage, due_date AS dueDate, ${includePrivate ? 'development_notes AS developmentNotes, blocker' : "'' AS developmentNotes, '' AS blocker"},
       completed_at AS completedAt FROM client_project_tasks WHERE project_id = ? ORDER BY due_date, created_at`).all(projectId),
-    db.prepare(`SELECT recorded_at AS date, planned_percentage AS plannedPercentage, actual_percentage AS actualPercentage
-      FROM client_project_progress_history WHERE project_id = ? ORDER BY recorded_at`).all(projectId),
+    db.prepare(`SELECT recorded_at AS date, planned_percentage AS plannedPercentage,
+      COALESCE(draft_actual_percentage, actual_percentage) AS actualPercentage
+      FROM client_project_progress_history WHERE project_id = ? ${includePrivate ? '' : 'AND is_published = TRUE'} ORDER BY recorded_at`).all(projectId),
     db.prepare(`SELECT u.id, u.title, u.body, u.stage_id AS stageId, s.title AS stageTitle,
       u.created_at AS createdAt, a.full_name AS authorDisplayName
       FROM client_project_updates u JOIN user_accounts a ON a.id = u.author_id
@@ -730,7 +904,10 @@ async function getProjectData(projectId, { includePrivate = false } = {}) {
       : db.prepare(`SELECT id, event_type AS eventType, entity_type AS entityType, created_at AS createdAt
         FROM client_project_activity_logs WHERE project_id = ? AND client_visible = TRUE ORDER BY created_at DESC LIMIT 100`).all(projectId),
     db.prepare(`SELECT id, project_id AS projectId, title, description, stage_order AS stageOrder, status,
-      start_date AS startDate, due_date AS dueDate, completion_percentage AS completionPercentage,
+      start_date AS startDate, due_date AS dueDate,
+      ${includePrivate ? 'weight, progress_mode AS progressMode, published_completion_percentage AS publishedCompletionPercentage,' : ''}
+      ${includePrivate ? 'admin_notes AS adminNotes,' : ''}
+      ${includePrivate ? 'completion_percentage' : 'published_completion_percentage'} AS completionPercentage,
       client_visible AS clientVisible, completed_at AS completedAt FROM client_project_stages WHERE project_id = ? ORDER BY stage_order`).all(projectId),
     db.prepare(`SELECT id, project_id AS projectId, milestone_id AS milestoneId, kind, message, status,
       admin_response AS adminResponse, responded_at AS respondedAt, created_at AS createdAt
@@ -748,42 +925,79 @@ async function getProjectData(projectId, { includePrivate = false } = {}) {
     : [];
   const resourcesByUpdate = new Map();
   for (const resource of attachedResources) resourcesByUpdate.set(resource.updateId, [...(resourcesByUpdate.get(resource.updateId) || []), resource]);
-  const normalizedTasks = tasks.map((task) => ({ ...task, weight: Number(task.weight), completionPercentage: Number(task.completionPercentage) }));
+  const normalizedTasks = tasks.map((task) => ({
+    ...task,
+    dueDate: companyDate(task.dueDate, true),
+    completedAt: task.completedAt ? companyDate(task.completedAt) : null,
+    weight: Number(task.weight),
+    completionPercentage: Number(task.completionPercentage),
+  }));
   const normalizedMilestones = milestones.map((milestone) => {
-    const completionPercentage = milestoneCompletion(milestone, tasks);
-    return { ...milestone, weight: Number(milestone.weight), completionPercentage, status: milestoneStatus(milestone, tasks) };
+    const completionPercentage = includePrivate ? milestoneCompletion(milestone, tasks) : 0;
+    return {
+      ...milestone,
+      startDate: companyDate(milestone.startDate),
+      dueDate: companyDate(milestone.dueDate),
+      weight: Number(milestone.weight),
+      completionPercentage,
+      status: includePrivate ? milestoneStatus(milestone, tasks) : 'upcoming',
+    };
   });
-  const stages = stageRows.filter((stage) => includePrivate || stage.clientVisible).map((stage) => ({ ...stage, completionPercentage: Number(stage.completionPercentage) }));
+  const stages = stageRows.filter((stage) => includePrivate || stage.clientVisible).map((stage) => ({
+    ...stage,
+    ...(includePrivate ? { weight: Number(stage.weight), publishedCompletionPercentage: Number(stage.publishedCompletionPercentage ?? 0), progressMode: stage.progressMode || 'manual' } : {}),
+    status: includePrivate ? stage.status : Number(stage.completionPercentage) >= 100 ? 'completed' : 'in_progress',
+    startDate: companyDate(stage.startDate, true),
+    dueDate: companyDate(stage.dueDate, true),
+    completedAt: includePrivate && stage.completedAt ? companyDate(stage.completedAt) : null,
+    completionPercentage: Number(stage.completionPercentage),
+  }));
   const visibleMilestones = normalizedMilestones.filter((milestone) => includePrivate || milestone.clientVisible);
   const visibleTasks = normalizedTasks.filter((task) => includePrivate
     || (visibleMilestones.some((milestone) => milestone.id === task.milestoneId)
       && (!task.stageId || stages.some((stage) => stage.id === task.stageId))));
+  const responseTasks = includePrivate ? visibleTasks : visibleTasks.map((task) => ({
+    ...task, status: 'upcoming', completionPercentage: 0, completedAt: null,
+  }));
   const currentStage = stages.find((stage) => stage.status === 'in_progress') || stages.find((stage) => stage.status === 'upcoming') || null;
   const todayDate = new Date();
   todayDate.setUTCHours(0, 0, 0, 0);
   const remainingDate = project.estimatedCompletionDate || project.targetCompletionDate;
   const estimatedDaysRemaining = remainingDate ? Math.ceil((Date.parse(`${String(remainingDate).slice(0, 10)}T00:00:00Z`) - todayDate.getTime()) / 86_400_000) : null;
-  const { companyCreatedAt, ...projectData } = project;
+  const {
+    companyCreatedAt, draftCompletionPercentage, publishedCompletionPercentage,
+    progressRevision, progressPublishedRevision, ...projectData
+  } = project;
   return {
     ...projectData,
-    startDate: companyDate(companyCreatedAt),
+    ...(includePrivate ? {
+      draftCompletionPercentage: Number(draftCompletionPercentage), publishedCompletionPercentage: Number(publishedCompletionPercentage),
+      progressRevision: Number(progressRevision), progressPublishedRevision: Number(progressPublishedRevision),
+    } : {}),
+    startDate: companyDate(project.startDate, true) || companyDate(companyCreatedAt),
+    targetCompletionDate: companyDate(project.targetCompletionDate, true),
+    estimatedCompletionDate: companyDate(project.estimatedCompletionDate, true),
+    actualCompletionDate: companyDate(project.actualCompletionDate, true),
     progress: {
-      overallPercentage: normalizedTasks.length
-        ? calculateWeightedProgress(normalizedTasks)
-        : calculateWeightedProgress(normalizedMilestones),
+      overallPercentage: Number(includePrivate ? draftCompletionPercentage : publishedCompletionPercentage),
       phases: normalizedMilestones.map(({ id, title, completionPercentage }) => ({ milestoneId: id, label: title, completionPercentage })),
-      history: progressHistory.map((point) => ({ ...point, plannedPercentage: Number(point.plannedPercentage), actualPercentage: Number(point.actualPercentage) })),
-      completedTaskCount: visibleTasks.filter((task) => task.status === 'completed').length,
-      remainingTaskCount: visibleTasks.filter((task) => task.status !== 'completed').length,
-      completedMilestoneCount: visibleMilestones.filter((milestone) => milestone.status === 'completed').length,
-      remainingMilestoneCount: visibleMilestones.filter((milestone) => milestone.status !== 'completed').length,
-      overdueMilestoneCount: visibleMilestones.filter((milestone) => milestone.status === 'delayed').length,
+      history: progressHistory.map((point) => ({
+        ...point,
+        date: companyDate(point.date),
+        plannedPercentage: Number(point.plannedPercentage),
+        actualPercentage: Number(point.actualPercentage),
+      })),
+      completedTaskCount: includePrivate ? visibleTasks.filter((task) => task.status === 'completed').length : 0,
+      remainingTaskCount: includePrivate ? visibleTasks.filter((task) => task.status !== 'completed').length : visibleTasks.length,
+      completedMilestoneCount: includePrivate ? visibleMilestones.filter((milestone) => milestone.status === 'completed').length : 0,
+      remainingMilestoneCount: includePrivate ? visibleMilestones.filter((milestone) => milestone.status !== 'completed').length : visibleMilestones.length,
+      overdueMilestoneCount: includePrivate ? visibleMilestones.filter((milestone) => milestone.status === 'delayed').length : 0,
       estimatedDaysRemaining,
       currentStage,
     },
     milestones: visibleMilestones.map((milestone) => ({ ...milestone, taskIds: visibleTasks.filter((task) => task.milestoneId === milestone.id).map((task) => task.id) })),
     stages,
-    tasks: visibleTasks,
+    tasks: responseTasks,
     updates: updates.map((update) => ({ ...update, resources: resourcesByUpdate.get(update.id) || [] })),
     resources,
     feedback,
@@ -813,41 +1027,7 @@ export async function getClientProject(companyId, projectId) {
   return project ? getProjectData(projectId) : null;
 }
 
-export async function createProjectResource(projectId, resource, actorId) {
-  const project = await db.prepare('SELECT company_id AS companyId FROM client_projects WHERE id = ?').get(projectId);
-  if (!project) return null;
-  const id = crypto.randomUUID();
-  const privateMedia = db.dialect === 'postgres' && resource.resourceType !== 'link';
-  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'application/pdf': 'pdf' })[resource.mimeType] || 'bin';
-  const storagePath = privateMedia ? `projects/${projectId}/${id}.${extension}` : null;
-  const content = privateMedia || resource.resourceType === 'link' ? null : resource.content || null;
-  if (privateMedia) await storeProjectMedia(storagePath, resource.content, resource.mimeType);
-  try {
-    await db.transaction(async () => {
-      await db.prepare(`INSERT INTO client_project_resources
-        (id, project_id, resource_type, file_name, mime_type, size_bytes, content, storage_path, category, external_url, title, description, visibility, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, projectId, resource.resourceType, resource.fileName || '', resource.mimeType || '', resource.content?.length || 0,
-          content, storagePath, resource.category || 'other', resource.externalUrl || '', resource.title, resource.description || '', resource.visibility, actorId);
-      await logActivity({ companyId: project.companyId, projectId, actorId, eventType: 'project_resource_added', entityType: 'resource', entityId: id, metadata: { resourceType: resource.resourceType, visibility: resource.visibility } });
-    })();
-  } catch (error) {
-    if (storagePath) await deleteProjectMedia(storagePath).catch(() => {});
-    throw error;
-  }
-  return db.prepare(`SELECT id, project_id AS projectId, resource_type AS resourceType, file_name AS fileName,
-    mime_type AS mimeType, size_bytes AS sizeBytes, external_url AS externalUrl, title, description, category,
-    visibility, created_at AS createdAt FROM client_project_resources WHERE id = ?`).get(id);
-}
-
-export async function getProjectResource(projectId, resourceId, companyId = null) {
-  return await db.prepare(`SELECT r.id, p.company_id AS companyId, r.project_id AS projectId, r.resource_type AS resourceType, r.file_name AS fileName,
-    r.mime_type AS mimeType, r.size_bytes AS sizeBytes, r.content, r.storage_path AS storagePath, r.external_url AS externalUrl, r.title,
-    r.description, r.category, r.visibility, r.created_at AS createdAt FROM client_project_resources r
-    JOIN client_projects p ON p.id = r.project_id WHERE r.project_id = ? AND r.id = ?
-    ${companyId ? "AND p.company_id = ? AND r.visibility = 'client'" : ''}`)
-    .get(...(companyId ? [projectId, resourceId, companyId] : [projectId, resourceId])) || null;
-}
+export async function createProjectResource(projectId, resource, actorId) {  const project = await db.prepare('SELECT company_id AS companyId FROM client_projects WHERE id = ?').get(projectId);  if (!project) return null;  const id = crypto.randomUUID();  const privateMedia = db.dialect === 'postgres' && resource.resourceType !== 'link';  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'application/pdf': 'pdf' })[resource.mimeType] || 'bin';  const storagePath = privateMedia ? `projects/${projectId}/${id}.${extension}` : null;  const content = privateMedia || resource.resourceType === 'link' ? null : resource.content || null;  if (privateMedia) await storeProjectMedia(storagePath, resource.content, resource.mimeType);  try {    await db.transaction(async () => {      await db.prepare(`INSERT INTO client_project_resources        (id, project_id, resource_type, file_name, mime_type, size_bytes, content, storage_path, category, external_url, title, description, visibility, created_by)        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)        .run(id, projectId, resource.resourceType, resource.fileName || '', resource.mimeType || '', resource.content?.length || 0,          content, storagePath, resource.category || 'other', resource.externalUrl || '', resource.title, resource.description || '', resource.visibility, actorId);      await logActivity({ companyId: project.companyId, projectId, actorId, eventType: 'project_resource_added', entityType: 'resource', entityId: id, metadata: { resourceType: resource.resourceType, visibility: resource.visibility } });    })();  } catch (error) {    if (storagePath) await deleteProjectMedia(storagePath).catch(() => {});    throw error;  }  return db.prepare(`SELECT id, project_id AS projectId, resource_type AS resourceType, file_name AS fileName,    mime_type AS mimeType, size_bytes AS sizeBytes, external_url AS externalUrl, title, description, category,    visibility, created_at AS createdAt FROM client_project_resources WHERE id = ?`).get(id);}export async function getProjectResource(projectId, resourceId, companyId = null) {  return await db.prepare(`SELECT r.id, p.company_id AS companyId, r.project_id AS projectId, r.resource_type AS resourceType, r.file_name AS fileName,    r.mime_type AS mimeType, r.size_bytes AS sizeBytes, r.content, r.storage_path AS storagePath, r.external_url AS externalUrl, r.title,    r.description, r.category, r.visibility, r.created_at AS createdAt FROM client_project_resources r    JOIN client_projects p ON p.id = r.project_id WHERE r.project_id = ? AND r.id = ?    ${companyId ? "AND p.company_id = ? AND r.visibility = 'client'" : ''}`)    .get(...(companyId ? [projectId, resourceId, companyId] : [projectId, resourceId])) || null;}
 
 export async function deleteProjectResource(projectId, resourceId, actorId) {
   const resource = await db.prepare(`SELECT r.id, r.storage_path AS storagePath, p.company_id AS companyId FROM client_project_resources r
@@ -907,4 +1087,29 @@ export async function listProjectActivity(projectId) {
 
 export async function listCompanyProjects(companyId) {
   return db.prepare(`SELECT id, title, status FROM client_projects WHERE company_id = ? ORDER BY created_at DESC`).all(companyId);
+}
+
+export async function publishProjectProgress(projectId, actorId) {
+  const project = await db.prepare('SELECT p.id, p.company_id AS companyId, p.progress_revision AS progressRevision, p.progress_published_revision AS publishedRevision FROM client_projects p WHERE p.id = ?').get(projectId);
+  if (!project) return null;
+  return db.transaction(async () => {
+    const stages = await db.prepare('SELECT id, completion_percentage AS completionPercentage, weight FROM client_project_stages WHERE project_id = ? ORDER BY stage_order').all(projectId);
+    const overall = calculateOverallProjectProgress(stages);
+    await db.prepare('UPDATE client_project_stages SET published_completion_percentage = completion_percentage, published_at = CURRENT_TIMESTAMP, published_by = ?, progress_published_revision = GREATEST(progress_published_revision, progress_revision), updated_at = CURRENT_TIMESTAMP WHERE project_id = ?').run(actorId, projectId);
+    await db.prepare('UPDATE client_projects SET published_completion_percentage = ?, progress_published_at = CURRENT_TIMESTAMP, progress_published_by = ?, progress_published_revision = GREATEST(COALESCE(progress_published_revision, 0), COALESCE(progress_revision, 1)), updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?').run(overall, actorId, actorId, projectId);
+    await db.prepare("INSERT INTO client_project_progress_history (id, project_id, planned_percentage, actual_percentage, draft_actual_percentage, source, is_published, published_at, published_by) VALUES (?, ?, 0, ?, ?, 'progress_published', TRUE, CURRENT_TIMESTAMP, ?)").run(crypto.randomUUID(), projectId, overall, overall, actorId);
+    await logActivity({ companyId: project.companyId, projectId, actorId, eventType: 'project_progress_published', entityType: 'project', entityId: projectId, metadata: { overallPercentage: overall }, clientVisible: true });
+    return await getAdminProject(projectId);
+  })();
+}
+
+function validateTaskProgress(data) {
+  const weight = Number(data?.weight);
+  const completion = data?.status === 'completed' ? 100
+    : data?.status === 'upcoming' ? 0
+    : Number(data?.completionPercentage ?? 0);
+  if (!Number.isFinite(weight) || weight <= 0 || weight > 1000) throw new Error('Task weight must be greater than 0 and no more than 1000.');
+  if (!Number.isFinite(completion) || completion < 0 || completion > 100) throw new Error('Task completion must be between 0 and 100 percent.');
+  if (!['upcoming', 'in_progress', 'under_review', 'blocked', 'completed'].includes(data?.status || 'upcoming')) throw new Error('Invalid task status.');
+  return { weight, completion };
 }

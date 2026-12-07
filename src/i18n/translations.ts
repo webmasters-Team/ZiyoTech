@@ -6,7 +6,7 @@ export const translations = {
     nav: {
       home: 'Bosh sahifa',
       services: 'Xizmatlar',
-      aiSolutions: 'AI Yechimlar',
+      aiSolutions: 'AI & Avtomatlashtirish',
       products: 'Mahsulotlar',
       aboutUs: 'Biz haqimizda',
       portfolio: 'Portfolio',
@@ -318,7 +318,7 @@ export const translations = {
     nav: {
       home: 'Home',
       services: 'Services',
-      aiSolutions: 'AI Solutions',
+      aiSolutions: 'AI & Automation',
       products: 'Products',
       aboutUs: 'About Us',
       portfolio: 'Portfolio',

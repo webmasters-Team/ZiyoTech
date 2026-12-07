@@ -33,10 +33,11 @@ type CompanyDraft = Pick<Company, 'companyName' | 'contactPerson' | 'email' | 'p
 type ProjectStats = { totalProjects: number; activeProjects: number; completedProjects: number; overdueProjects: number };
 type ProjectManager = { id: string; fullName: string; email: string };
 type AccessCodeResponse = { code: string; expiresAt: string | null };
-type InitialProjectDraft = { name: string; category: string; description: string; status: string; priority: string; startDate: string; expectedCompletionDate: string; assignedManagerId: string };
+type ProjectTemplate = { id: string; key: string; name: string; description: string; category: string; isBuiltin: boolean; stages: Array<{ title: string; weight: number }>; tasks: Array<{ title: string; weight: number }> };
+type InitialProjectDraft = { name: string; category: string; description: string; status: string; priority: string; startDate: string; expectedCompletionDate: string; assignedManagerId: string; templateId: string };
 
 const emptyDraft: CompanyDraft = { companyName: '', contactPerson: '', email: '', phone: '', description: '', website: '', logoUrl: '', industry: '', internalNotes: '' };
-const emptyInitialProject: InitialProjectDraft = { name: '', category: 'general', description: '', status: 'planning', priority: 'normal', startDate: '', expectedCompletionDate: '', assignedManagerId: '' };
+const emptyInitialProject: InitialProjectDraft = { name: '', category: 'general', description: '', status: 'planning', priority: 'normal', startDate: '', expectedCompletionDate: '', assignedManagerId: '', templateId: '' };
 
 const labels = {
   en: {
@@ -184,6 +185,7 @@ export const CompanyManagementStageOneView: React.FC = () => {
   const [revealedCode, setRevealedCode] = useState<{ companyId: string; code: string } | null>(null);
   const [draft, setDraft] = useState<CompanyDraft>(emptyDraft);
   const [initialProject, setInitialProject] = useState<InitialProjectDraft>(emptyInitialProject);
+  const [projectTemplates, setProjectTemplates] = useState<ProjectTemplate[]>([]);
   const companySearchRequest = useRef(0);
 
   const loadCompanies = useCallback(async () => {
@@ -216,6 +218,14 @@ export const CompanyManagementStageOneView: React.FC = () => {
   useEffect(() => { void loadProjectStats(); }, [loadProjectStats]);
 
   useEffect(() => { void loadCompanies(); }, [loadCompanies]);
+
+  useEffect(() => {
+    let active = true;
+    requestJson<ProjectTemplate[]>('/api/admin/client-projects/templates')
+      .then((result) => { if (active) setProjectTemplates(Array.isArray(result) ? result : []); })
+      .catch(() => { if (active) setProjectTemplates([]); });
+    return () => { active = false; };
+  }, []);
 
   const visibleCompanies = useMemo(() => searchCompanies(
     companies.filter((company) => !projectStatusFilter || (company.projectStatuses || []).includes(projectStatusFilter)), search, 6,
@@ -286,6 +296,7 @@ export const CompanyManagementStageOneView: React.FC = () => {
       initialProjectStartDate: initialProject.startDate || null,
       initialProjectExpectedCompletionDate: initialProject.expectedCompletionDate || null,
       initialProjectAssignedManagerId: initialProject.assignedManagerId || null,
+      initialProjectTemplateId: initialProject.templateId || null,
     };
     try {
       if (editingCompanyId) {
@@ -427,6 +438,8 @@ export const CompanyManagementStageOneView: React.FC = () => {
           <Field label={t.startDate} type="date" value={initialProject.startDate} onChange={(value) => setInitialProject((current) => ({ ...current, startDate: value }))} />
           <Field label={t.expectedCompletion} type="date" value={initialProject.expectedCompletionDate} onChange={(value) => setInitialProject((current) => ({ ...current, expectedCompletionDate: value }))} />
           <label className="block space-y-1.5"><span className="text-xs font-medium text-slate-300">{t.manager}</span><select value={initialProject.assignedManagerId} onChange={(event) => setInitialProject((current) => ({ ...current, assignedManagerId: event.target.value }))} className={inputClass}><option value="">—</option>{projectManagers.map((manager) => <option key={manager.id} value={manager.id}>{manager.fullName || manager.email}</option>)}</select></label>
+          <label className="block space-y-1.5"><span className="text-xs font-medium text-slate-300">Project template</span><select value={initialProject.templateId} onChange={(event) => { const templateId = event.target.value; const template = projectTemplates.find((item) => item.id === templateId); setInitialProject((current) => ({ ...current, templateId, category: template?.category || current.category })); }} className={inputClass}><option value="">Blank custom project</option>{projectTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
+          {initialProject.templateId && (() => { const template = projectTemplates.find((item) => item.id === initialProject.templateId); return template ? <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 sm:col-span-2 xl:col-span-3"><p className="text-[11px] text-slate-400">{template.description}</p><div className="mt-2 flex flex-wrap gap-2">{template.stages.map((stage) => <span key={stage.title} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-300">{stage.title} · {stage.weight}%</span>)}</div></div> : null; })()}
           <label className="block space-y-1.5 sm:col-span-2 xl:col-span-3"><span className="text-xs font-medium text-slate-300">{t.initialProjectDescription}</span><textarea value={initialProject.description} onChange={(event) => setInitialProject((current) => ({ ...current, description: event.target.value }))} rows={2} maxLength={5000} className={`${inputClass} resize-y`} /></label>
         </div>
       </section>}

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import { AiBusinessImpactDashboard } from './AiBusinessImpactDashboard';
+import { AiEnterpriseServices } from './AiEnterpriseServices';
 import {
   Bot,
   MessageSquare,
@@ -88,140 +90,28 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
 
   const current = solutions[activeTab];
 
-  const flagshipServices = [
-    {
-      title: language === 'ru' ? 'AI Sales Agent' : language === 'en' ? 'AI Sales Agent' : 'AI Savdo Agenti',
-      description:
-        language === 'ru'
-          ? 'Автоматизирует продажи в Instagram, Telegram, WhatsApp и на сайте: отвечает на вопросы, квалифицирует лидов и переводит сложные сделки на сотрудника.'
-          : language === 'en'
-          ? 'Automates sales conversations across Instagram, Telegram, WhatsApp, and your website by answering questions, qualifying leads, and routing complex deals to staff.'
-          : 'Instagram, Telegram, WhatsApp va veb-saytdagi savdo muloqotlarini avtomatlashtiradi: savollarni javoblaydi, leadlarni saralaydi va murakkab holatlarni xodimlarga yo’naltiradi.',
-      badge: language === 'ru' ? 'Топ приоритет' : language === 'en' ? 'Top priority' : 'Asosiy ustuvorlik',
-      icon: TrendingUp,
-    },
-    {
-      title: language === 'ru' ? 'AI Customer Support' : language === 'en' ? 'AI Customer Support' : 'AI Mijozlarga Yordam',
-      description:
-        language === 'ru'
-          ? 'Отвечает на частые вопросы, рассказывает о доставке и возвратах, уточняет статус заказов и помогает быстро решать жалобы.'
-          : language === 'en'
-          ? 'Handles FAQs, delivery and return policy questions, order updates, and complaint escalation without slowing your support team.'
-          : 'Tez-tez keladigan savollarni, yetkazib berish va qaytarish shartlarini, buyurtma holatini va shikoyatlarni avtomatik tarzda ko‘rib chiqadi.',
-      badge: language === 'ru' ? 'Очень высокий спрос' : language === 'en' ? 'Very high demand' : 'Yuqori talab',
-      icon: ShieldCheck,
-    },
-    {
-      title: language === 'ru' ? 'AI Booking Assistant' : language === 'en' ? 'AI Booking Assistant' : 'AI Bron Assistanti',
-      description:
-        language === 'ru'
-          ? 'Проверяет доступность, бронирует встречи, отправляет напоминания и помогает уменьшить потерю клиентов из-за забытых записей.'
-          : language === 'en'
-          ? 'Checks calendars, books appointments, sends reminders, and reduces no-shows for clinics, salons, and service businesses.'
-          : 'Kalendarni tekshiradi, uchrashuvlarni bron qiladi, eslatmalar yuboradi va tashriflarni yo‘qotish ehtimolini kamaytiradi.',
-      badge: language === 'ru' ? 'Высокий спрос' : language === 'en' ? 'High demand' : 'Yuqori talab',
-      icon: UserCheck,
-    },
-    {
-      title: language === 'ru' ? 'AI CRM & Lead Management' : language === 'en' ? 'AI CRM & Lead Management' : 'AI CRM & Lead Boshqaruvi',
-      description:
-        language === 'ru'
-          ? 'Собирает лиды, оценивает их уровень потенциала, обновляет CRM и напоминания менеджерам о следующих действиях.'
-          : language === 'en'
-          ? 'Captures inbound leads, scores sales potential, updates CRM records, and reminds teams exactly when to follow up.'
-          : 'Leadlar yig‘adi, ularning savdo potentsialini baholaydi, CRM ma’lumotlarini yangilaydi va menejerlarga keyingi qadamni eslatadi.',
-      badge: language === 'ru' ? 'Операционная ценность' : language === 'en' ? 'Operational value' : 'Amaliy qiymat',
-      icon: Database,
-    },
-    {
-      title: language === 'ru' ? 'AI Voice Receptionist' : language === 'en' ? 'AI Voice Receptionist' : 'AI Ovozli Rezeptionist',
-      description:
-        language === 'ru'
-          ? 'Принимает входящие звонки, понимает запрос клиента, записывает на прием и направляет вызов в нужный отдел.'
-          : language === 'en'
-          ? 'Answers calls, understands customer intent, handles scheduling, and routes calls to the correct department or person.'
-          : 'Kirish qo‘ng‘iroqlariga javob beradi, mijoz niyatini tushunadi, uchrashuvlarni bron qiladi va qo‘ng‘iroqni to‘g‘ri bo‘limga yo‘naltiradi.',
-      badge: language === 'ru' ? 'Высокая ценность' : language === 'en' ? 'High value' : 'Yuqori qiymat',
-      icon: Cpu,
-    },
-    {
-      title: language === 'ru' ? 'AI Inventory & Order Automation' : language === 'en' ? 'AI Inventory & Order Automation' : 'AI Ombor & Buyurtma Avtomatlashtirish',
-      description:
-        language === 'ru'
-          ? 'Проверяет остатки, отслеживает дефицит товаров, оформляет покупки и помогает избегать задержек в отделе продаж.'
-          : language === 'en'
-          ? 'Connects to stock systems to check availability, monitor shortages, process orders, and recommend replenishment before stockouts occur.'
-          : 'Ombor qismini tekshiradi, mahsulot yetishmovchiligini kuzatadi, buyurtmalarni qayta ishlaydi va ombor tanqisligini oldindan bartaraf etadi.',
-      badge: language === 'ru' ? 'Скорость оборота' : language === 'en' ? 'Faster flow' : 'Tezroq jarayon',
-      icon: Database,
-    },
-    {
-      title: language === 'ru' ? 'Business Process Automation' : language === 'en' ? 'Business Process Automation' : 'Biznes Jarayonlarini Avtomatlashtirish',
-      description:
-        language === 'ru'
-          ? 'Автоматизирует повторяющиеся задачи вроде обработки форм, onboarding, маршрутизации заявок и внутренних уведомлений.'
-          : language === 'en'
-          ? 'Automates repetitive work like form processing, onboarding, approvals, internal notifications, and handoff workflows across teams.'
-          : 'Formalar, onboarding, approvallar, ichki bildirishnomalar va jamoaviy jarayonlarni avtomatlashtiradi.',
-      badge: language === 'ru' ? 'Рост эффективности' : language === 'en' ? 'Efficiency gain' : 'Samaradorlik o‘sishi',
-      icon: Bot,
-    },
-    {
-      title: language === 'ru' ? 'AI Marketing Automation' : language === 'en' ? 'AI Marketing Automation' : 'AI Marketing Avtomatlashtirish',
-      description:
-        language === 'ru'
-          ? 'Генерирует черновики контента, сегментирует аудитории, запускает согласованные кампании и помогает вести лиды в воронку продаж.'
-          : language === 'en'
-          ? 'Drafts campaign content, segments audiences, automates approved messaging, and helps warm up leads through the funnel.'
-          : 'Kampaniya kontentini tayyorlaydi, auditoriyani segmentlaydi, tasdiqlangan xabarlarni avtomatik yuboradi va leadlarni savdo funneliga olib kiradi.',
-      badge: language === 'ru' ? 'Комплексный рост' : language === 'en' ? 'Growth engine' : 'O‘sish mexanizmi',
-      icon: TrendingUp,
-    },
-    {
-      title: language === 'ru' ? 'AI Analytics & Business Intelligence' : language === 'en' ? 'AI Analytics & Business Intelligence' : 'AI Analitika & Biznes Intellekti',
-      description:
-        language === 'ru'
-          ? 'Преобразует данные в понятные дашборды, сводки по продажам, оповещения об аномалиях и прогнозы по росту.'
-          : language === 'en'
-          ? 'Transforms raw business data into dashboards, sales summaries, anomaly alerts, and forecast insights for better decision-making.'
-          : 'Maqsadli ma’lumotlarni dashboard, savdo xulosalari, anomaliya ogohlantirishlari va prognozlar shaklida taqdim etadi.',
-      badge: language === 'ru' ? 'Снижение рисков' : language === 'en' ? 'Smarter decisions' : 'Yaqshi qarorlar',
-      icon: Cpu,
-    },
-    {
-      title: language === 'ru' ? 'AI HR & Employee Assistant' : language === 'en' ? 'AI HR & Employee Assistant' : 'AI HR & Xodim Yordamchisi',
-      description:
-        language === 'ru'
-          ? 'Отвечает на вопросы по политике компании, помогает с onboarding и хранит внутреннюю базу знаний для сотрудников.'
-          : language === 'en'
-          ? 'Answers employee policy questions, supports onboarding, organizes internal knowledge, and reduces repetitive HR admin work.'
-          : 'Xodimlar uchun siyosatlar, onboarding, ichki bilimlar bazasi va HR admin ishlarini avtomatlashtiradi.',
-      badge: language === 'ru' ? 'Меньше рутины' : language === 'en' ? 'Less admin work' : 'Kamroq admin ish',
-      icon: UserCheck,
-    },
-    {
-      title: language === 'ru' ? 'AI Document Processing' : language === 'en' ? 'AI Document Processing' : 'AI Hujjatlarni Qayta Ishlash',
-      description:
-        language === 'ru'
-          ? 'Извлекает данные из счетов, контрактов и заявок, проверяет поля и передает информацию в связанную систему.'
-          : language === 'en'
-          ? 'Extracts key details from invoices, contracts, receipts, and forms, validates data, and routes records into connected systems.'
-          : 'Hisob-fakturalar, shartnomalar, kvitansiyalar va formalar ma’lumotlarini ajratib oladi va tizimga yuboradi.',
-      badge: language === 'ru' ? 'Автоматизация данных' : language === 'en' ? 'Data automation' : 'Ma’lumotlar avtomatlashtirish',
-      icon: Database,
-    },
-    {
-      title: language === 'ru' ? 'AI Consulting & Custom Development' : language === 'en' ? 'AI Consulting & Custom Development' : 'AI Kengash & Maxsus Rivojlanish',
-      description:
-        language === 'ru'
-          ? 'Аудит бизнес-процессов, поиск точек автоматизации и создание решений под уникальные workflows компании.'
-          : language === 'en'
-          ? 'Audits workflows, identifies high-value automation opportunities, and builds custom AI systems tailored to your actual operating model.'
-          : 'Biznes jarayonlarini tahlil qiladi, avtomatlashtirish imkoniyatlarini aniqlaydi va kompaniyaning o‘ziga xos ishlash modeliga mos AI yechimlar yaratadi.',
-      badge: language === 'ru' ? 'Индивидуальный подход' : language === 'en' ? 'Custom strategy' : 'Maxsus strategiya',
-      icon: Bot,
-    },
-  ];
+  const workflow = {
+    instagram: [
+      { title: 'Instagram message event', detail: 'A customer asks about a product or service.' },
+      { title: 'Business data lookup', detail: 'Uses the configured catalog, facts, and policies.' },
+      { title: 'Reply or staff handoff', detail: 'The agreed integration determines the next step.' },
+    ],
+    telegram: [
+      { title: 'Telegram customer message', detail: 'A customer starts or continues a conversation.' },
+      { title: 'Business catalog and rules', detail: 'Uses the selected business information.' },
+      { title: 'Bot reply or staff handoff', detail: 'Escalation behavior depends on implementation.' },
+    ],
+    web: [
+      { title: 'Website visitor question', detail: 'A visitor asks about a service or business fact.' },
+      { title: 'Approved knowledge retrieval', detail: 'Looks up configured public information.' },
+      { title: 'Answer or contact handoff', detail: 'The configured site flow guides the next step.' },
+    ],
+    knowledge: [
+      { title: 'Approved knowledge documents', detail: 'Business materials are prepared for retrieval.' },
+      { title: 'Relevant passage retrieval', detail: 'The system finds context related to a question.' },
+      { title: 'Grounded response', detail: 'An answer is based on the available retrieved context.' },
+    ],
+  }[activeTab];
 
   const launchPriority = [
     {
@@ -328,8 +218,8 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
             {language === 'ru'
               ? 'AI, который работает на ваш бизнес'
               : language === 'en'
-              ? 'AI That Works for Your Business'
-              : 'AI biznesingiz uchun ishlaydi'}
+              ? 'AI & Automation'
+              : 'AI & Avtomatlashtirish'}
           </h2>
           <p className="text-slate-300 text-base sm:text-lg leading-relaxed">
             {language === 'ru'
@@ -340,35 +230,7 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
           </p>
         </div>
 
-        {/* 3 Metric Pillars */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
-          <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
-            <div className="text-3xl sm:text-4xl font-extrabold text-cyan-400 font-mono tabular-nums mb-2">
-              {t.aiSection.stat1}
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium">
-              {t.aiSection.stat1Desc}
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
-            <div className="text-3xl sm:text-4xl font-extrabold text-indigo-400 font-mono tabular-nums mb-2">
-              {t.aiSection.stat2}
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium">
-              {t.aiSection.stat2Desc}
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 text-center">
-            <div className="text-3xl sm:text-4xl font-extrabold text-purple-400 font-mono tabular-nums mb-2">
-              {t.aiSection.stat3}
-            </div>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium">
-              {t.aiSection.stat3Desc}
-            </p>
-          </div>
-        </div>
+        <AiBusinessImpactDashboard language={language} />
 
         {/* Interactive Solution Explorer */}
         <div className="rounded-3xl bg-slate-900/80 border border-slate-800 p-6 sm:p-10 shadow-2xl">
@@ -465,10 +327,10 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
             {/* Architecture Illustration Box */}
             <div className="lg:col-span-5 rounded-2xl bg-[#060918] border border-slate-800 p-6 space-y-4">
               <div className="text-xs font-mono uppercase text-slate-400 tracking-wider flex items-center justify-between">
-                <span>Verified Data Pipeline</span>
+                <span>Example data workflow</span>
                 <span className="text-cyan-400 font-semibold flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                  Meta Live Ready
+                  <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                  Illustrative flow
                 </span>
               </div>
 
@@ -479,8 +341,8 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
                       1
                     </div>
                     <div>
-                      <div className="font-semibold text-white">Instagram Webhook Event</div>
-                      <div className="text-[10px] text-slate-400">Customer asks for product & price</div>
+                      <div className="font-semibold text-white">{workflow[0].title}</div>
+                      <div className="text-[10px] text-slate-400">{workflow[0].detail}</div>
                     </div>
                   </div>
                   <Clock className="w-4 h-4 text-slate-500" />
@@ -492,8 +354,8 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
                       2
                     </div>
                     <div>
-                      <div className="font-semibold text-cyan-300">Catalog & Policy Query</div>
-                      <div className="text-[10px] text-slate-300">Checks PostgreSQL exact price & stock</div>
+                      <div className="font-semibold text-cyan-300">{workflow[1].title}</div>
+                      <div className="text-[10px] text-slate-300">{workflow[1].detail}</div>
                     </div>
                   </div>
                   <Database className="w-4 h-4 text-cyan-400" />
@@ -505,8 +367,8 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
                       3
                     </div>
                     <div>
-                      <div className="font-semibold text-white">Verified Response or Handover</div>
-                      <div className="text-[10px] text-slate-400">Sub-3s message or live operator alert</div>
+                      <div className="font-semibold text-white">{workflow[2].title}</div>
+                      <div className="text-[10px] text-slate-400">{workflow[2].detail}</div>
                     </div>
                   </div>
                   <UserCheck className="w-4 h-4 text-cyan-400" />
@@ -520,36 +382,7 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
           </div>
         </div>
 
-        <div className="mt-16 rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
-          <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-blue-950/60 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                <TrendingUp className="h-3.5 w-3.5" />
-                {language === 'ru' ? 'Пакеты услуг' : language === 'en' ? 'Service portfolio' : 'Xizmat paketlari'}
-              </div>
-              <h3 className="text-2xl font-bold text-white">
-                {language === 'ru' ? '12 AI-сервисов для реального роста бизнеса' : language === 'en' ? '12 AI services designed to solve business problems' : 'Real biznes o‘sishi uchun 12 ta AI xizmati'}
-              </h3>
-            </div>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {flagshipServices.map(({ title, description, badge, icon: Icon }) => (
-              <div key={title} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5 transition-all hover:border-cyan-500/40 hover:bg-slate-900/80">
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-500/10 text-cyan-300">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-semibold text-cyan-200">
-                    {badge}
-                  </span>
-                </div>
-                <h4 className="mb-2 text-lg font-bold text-white">{title}</h4>
-                <p className="text-sm leading-relaxed text-slate-300">{description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+        <AiEnterpriseServices language={language} />
 
         <div className="mt-16 grid gap-8 lg:grid-cols-[0.95fr_1.05fr]">
           <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">

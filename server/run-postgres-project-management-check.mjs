@@ -1,12 +1,13 @@
-import dotenv from 'dotenv';
+import { loadEnvironment } from './loadEnvironment.js';
+
+loadEnvironment();
+
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { closeDatabase, getDb, initializeDatabase } from './db.js';
 import { assertNonProductionDatabaseTarget } from './databaseTargetGuard.js';
-
-dotenv.config({ quiet: true });
-dotenv.config({ path: '.env.supabase.local', quiet: true });
+import dotenv from 'dotenv';
 
 const configuredUrl = process.env.DATABASE_URL;
 assertNonProductionDatabaseTarget({ databaseUrl: configuredUrl });

@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { ProjectRequestsView } from './ProjectRequestsView';
 import { AiSalesAgentDashboard } from './AiSalesAgentDashboard';
-import { CompanyManagementStageOneView } from './CompanyManagementStageOneView';
+import { ProjectManagementHub } from './ProjectManagementHub';
 
 const VISITOR_ANALYTICS_API_BASE = API_BASE_URL;
 const PROJECT_MANAGEMENT_ENABLED = import.meta.env.VITE_PROJECT_MANAGEMENT_ENABLED === 'true';
@@ -52,6 +52,7 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
   const { role, setRole, conversations } = usePlatform();
   const { language, setLanguage, t } = useLanguage();
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [salesAgentInitialTab, setSalesAgentInitialTab] = useState<'overview' | 'integrations'>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [canViewVisitorAnalytics, setCanViewVisitorAnalytics] = useState(false);
   const [canManageProjects, setCanManageProjects] = useState(false);
@@ -113,9 +114,9 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
       case 'overview':
         return <OverviewView onNavigateTab={setActiveTab} />;
       case 'inbox':
-        return <InboxView />;
+        return <InboxView onOpenIntegrations={() => { setSalesAgentInitialTab('integrations'); setActiveTab('sales-agent'); }} />;
       case 'sales-agent':
-        return <AiSalesAgentDashboard />;
+        return <AiSalesAgentDashboard initialTab={salesAgentInitialTab} />;
       case 'requests':
         return <ProjectRequestsView />;
       case 'instagram':
@@ -135,7 +136,7 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
       case 'visitor-analytics':
         return canViewVisitorAnalytics ? <VisitorAnalyticsView /> : <OverviewView onNavigateTab={setActiveTab} />;
       case 'project-management':
-        return canManageProjects && PROJECT_MANAGEMENT_ENABLED ? <CompanyManagementStageOneView /> : <OverviewView onNavigateTab={setActiveTab} />;
+        return canManageProjects && PROJECT_MANAGEMENT_ENABLED ? <ProjectManagementHub /> : <OverviewView onNavigateTab={setActiveTab} />;
       case 'team':
         return <TeamView />;
       case 'settings':
@@ -213,7 +214,7 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => { if (item.id === 'sales-agent') setSalesAgentInitialTab('overview'); setActiveTab(item.id); }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-gradient-to-r from-blue-600/25 to-cyan-600/25 text-cyan-300 border border-blue-500/40 shadow-md'
@@ -261,6 +262,7 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
                   <button
                     key={item.id}
                     onClick={() => {
+                      if (item.id === 'sales-agent') setSalesAgentInitialTab('overview');
                       setActiveTab(item.id);
                       setMobileSidebarOpen(false);
                     }}

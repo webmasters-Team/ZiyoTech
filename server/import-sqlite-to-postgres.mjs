@@ -2,12 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import dotenv from 'dotenv';
 import { createPostgresPool } from './db.js';
 import { assertNonProductionDatabaseTarget } from './databaseTargetGuard.js';
+import { loadEnvironment } from './loadEnvironment.js';
 
-dotenv.config({ quiet: true });
-dotenv.config({ path: '.env.supabase.local', quiet: true });
+loadEnvironment();
 assertNonProductionDatabaseTarget();
 
 const TABLES = [

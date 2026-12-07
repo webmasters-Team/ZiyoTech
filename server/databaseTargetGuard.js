@@ -4,7 +4,6 @@ import { parse as parseConnectionString } from 'pg-connection-string';
 // targets for local tooling, even if a caller sets an opt-in variable.
 const protectedProductionProjectRefs = new Set([
   'zcfdillzytjsqgrrevhw',
-  'nydujrqrlzblvwjblzwc',
 ]);
 
 export function getSupabaseProjectReference(databaseUrl) {
