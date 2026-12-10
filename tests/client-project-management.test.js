@@ -28,6 +28,8 @@ async function startIsolatedServer(serverPath, databasePath, cwd, port, { projec
     PROJECT_MANAGEMENT_ENABLED: projectManagementEnabled ? 'true' : 'false',
     CLIENT_PORTAL_ENABLED: clientPortalEnabled ? 'true' : 'false',
     CLIENT_ACCESS_CODE_PEPPER: 'isolated-project-access-pepper-32-bytes-minimum',
+    AUTH_ALLOWED_ORIGINS: 'https://ziyotech.net',
+    APP_URL: 'https://www.ziyotech.net',
   };
   delete childEnv.DATABASE_URL;
   const child = spawn(process.execPath, [serverPath], { cwd, env: childEnv, stdio: 'ignore', windowsHide: true });
@@ -55,6 +57,25 @@ async function stopIsolatedServer(child) {
 function cookieHeader(response) {
   return (response.headers.getSetCookie?.() || []).map((value) => value.split(';', 1)[0]).join('; ');
 }
+
+test('admin mutations request session CSRF tokens through the API instead of reading host-only cookies', async () => {
+  const companyManagement = await fs.readFile(path.resolve('src/components/platform/CompanyManagementStageOneView.tsx'), 'utf8');
+  const projectManagement = await fs.readFile(path.resolve('src/components/platform/ClientProjectManagementView.tsx'), 'utf8');
+  const projectWorkspace = await fs.readFile(path.resolve('src/components/platform/ProjectWorkspace.tsx'), 'utf8');
+  const taskWorkspace = await fs.readFile(path.resolve('src/components/platform/TaskMilestoneWorkspace.tsx'), 'utf8');
+  const app = await fs.readFile(path.resolve('src/App.tsx'), 'utf8');
+  const accountPage = await fs.readFile(path.resolve('src/pages/UserAccountPage.tsx'), 'utf8');
+  assert.match(companyManagement, /import \{ adminFetch \} from ['"]\.\.\/\.\.\/lib\/adminAuth['"]/);
+  assert.match(projectManagement, /adminFetch\(/);
+  assert.match(projectManagement, /refreshAdminCsrfToken\(\)/);
+  assert.match(projectWorkspace, /adminFetch\(/);
+  assert.match(taskWorkspace, /adminFetch\(/);
+  assert.match(app, /refreshUserCsrfToken\(\)/);
+  assert.match(accountPage, /refreshUserCsrfToken\(\)/);
+  for (const source of [companyManagement, projectManagement, projectWorkspace, taskWorkspace, app, accountPage]) {
+    assert.doesNotMatch(source, /document\.cookie/);
+  }
+});
 
 test('SQLite Project Management API supports authenticated company/project workflows and company-scoped client sessions', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ziyotech-project-management-'));
@@ -105,6 +126,15 @@ test('SQLite Project Management API supports authenticated company/project workf
 
     const enabledProbe = await startIsolatedServer(serverPath, databasePath, directory, await unusedPort(), { projectManagementEnabled: true });
     child = enabledProbe.child;
+    for (const origin of ['https://ziyotech.net', 'https://www.ziyotech.net']) {
+      const productionCors = await fetch(`${enabledProbe.baseUrl}/api/admin/login`, {
+        method: 'OPTIONS',
+        headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-csrf-token' },
+      });
+      assert.equal(productionCors.headers.get('access-control-allow-origin'), origin);
+      assert.equal(productionCors.headers.get('access-control-allow-credentials'), 'true');
+      assert.match(productionCors.headers.get('access-control-allow-headers') || '', /x-csrf-token/i);
+    }
     const localCors = await fetch(`${enabledProbe.baseUrl}/api/admin/login`, {
       method: 'OPTIONS',
       headers: { Origin: 'http://localhost:3000', 'Access-Control-Request-Method': 'POST' },
@@ -165,11 +195,14 @@ test('SQLite Project Management API supports authenticated company/project workf
     const loginPayload = await login.json();
     const adminCookie = cookieHeader(login);
     assert.match(adminCookie, /ziyotech_admin_session=/);
-    const adminHeaders = { Cookie: adminCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': loginPayload.csrfToken };
-    assert.equal((await fetch(`${baseUrl}/api/admin/session`, { headers: { Cookie: adminCookie } })).status, 200);
+    const adminHeaders = { Origin: 'https://ziyotech.net', Cookie: adminCookie, 'Content-Type': 'application/json', 'X-CSRF-Token': loginPayload.csrfToken };
+    const sessionResponse = await fetch(`${baseUrl}/api/admin/session`, { headers: { Origin: 'https://www.ziyotech.net', Cookie: adminCookie } });
+    assert.equal(sessionResponse.status, 200);
+    assert.equal(sessionResponse.headers.get('access-control-allow-origin'), 'https://www.ziyotech.net');
+    assert.equal((await sessionResponse.json()).csrfToken, loginPayload.csrfToken);
 
     const noCsrf = await fetch(`${baseUrl}/api/admin/client-projects/companies`, {
-      method: 'POST', headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Origin: 'https://ziyotech.net', Cookie: adminCookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ companyName: 'Must not be created without CSRF' }),
     });
     assert.equal(noCsrf.status, 403);

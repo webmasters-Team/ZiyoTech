@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, Copy, KeyRound, Plus, RefreshCw, Search, ShieldOff } from 'lucide-react';
 import { API_BASE_URL } from '../../lib/api';
+import { adminFetch } from '../../lib/adminAuth';
 import { searchCompanies } from '../../lib/companySearch.js';
 import { useLanguage } from '../../context/LanguageContext';
 import { ClientProjectManagementView } from './ClientProjectManagementView';
@@ -110,27 +111,13 @@ const primaryButtonClass = 'inline-flex min-h-10 items-center justify-center gap
 const inputClass = 'w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2.5 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/10';
 const sectionClass = 'rounded-2xl border border-slate-800 bg-slate-900/45 p-4 sm:p-5';
 
-function readAdminCsrfToken() {
-  if (typeof document === 'undefined') return '';
-  const cookie = document.cookie.split(';').map((part) => part.trim()).find((part) =>
-    part.startsWith('__Host-ziyo_admin_csrf=') || part.startsWith('ziyo_admin_csrf='));
-  if (!cookie) return '';
-  try { return decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)); } catch { return ''; }
-}
-
 async function requestJson<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = options.method || 'GET';
-  const headers = new Headers();
-  let body: string | undefined;
-  if (options.body !== undefined) {
-    headers.set('Content-Type', 'application/json');
-    body = JSON.stringify(options.body);
-  }
-  if (method !== 'GET') {
-    const csrfToken = readAdminCsrfToken();
-    if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
-  }
-  const response = await fetch(`${API_BASE_URL}${path}`, { method, credentials: 'include', headers, body });
+  const response = await adminFetch(`${API_BASE_URL}${path}`, {
+    method,
+    cache: 'no-store',
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
   const contentType = response.headers.get('content-type') || '';
   const payload = contentType.includes('application/json') ? await response.json().catch(() => ({})) : {};
   if (!response.ok) {

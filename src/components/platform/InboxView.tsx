@@ -15,11 +15,6 @@ type TelegramStatus = { state: 'connected' | 'disconnected' | 'not_configured' |
 type Lead = { id: string; conversation_id?: string; customer_name?: string; phone?: string; status?: string; note?: string };
 type Filter = 'all' | 'ai' | 'human' | 'attention' | 'resolved';
 
-const authHeaders = (json = true): HeadersInit => {
-  const csrfCookie = typeof document === 'undefined' ? '' : document.cookie.split('; ').find((part) => /(?:^|__Host-)ziyo_(?:admin_)?csrf=/.test(part));
-  const token = csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '';
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'X-CSRF-Token': decodeURIComponent(token) } : {}) };
-};
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleString() : 'Time unavailable';
 const statusLabel = (c: Conversation) => c.status === 'human_takeover' ? 'Human handling' : c.status === 'needs_follow_up' ? 'Needs attention' : c.status === 'resolved' ? 'Resolved' : 'AI handling';
 const initials = (name?: string) => (name || 'Customer').split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('');

@@ -3,6 +3,7 @@ import { API_BASE_URL } from '../../lib/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { Activity, ArrowDown, ArrowUp, Building2, Check, ChevronDown, ChevronRight, Copy, KeyRound, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
 import { ProjectProgressChart } from './ProjectProgressChart';
+import { adminFetch, refreshAdminCsrfToken, setAdminCsrfToken } from '../../lib/adminAuth';
 
 type Company = { id: string; companyName: string; contactPerson: string; email: string; phone: string; description: string; website?: string; logoUrl?: string; industry?: string; internalNotes?: string; status: 'active' | 'inactive'; projectCount: number; hasActiveCode: boolean; createdAt: string };
 type ProjectManager = { id: string; fullName: string; email: string };
@@ -33,25 +34,11 @@ const labels = {
 
 const inputClass = 'w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-cyan-600';
 const buttonClass = 'inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-cyan-700 hover:text-cyan-100 disabled:opacity-50';
-let adminCsrfToken = '';
-
-function csrfCookie() {
-  const parts = document.cookie.split(';').map((part) => part.trim());
-  const found = parts.find((part) => part.startsWith('__Host-ziyo_admin_csrf='))
-    || parts.find((part) => part.startsWith('ziyo_admin_csrf='))
-    || parts.find((part) => part.startsWith('__Host-ziyo_csrf='))
-    || parts.find((part) => part.startsWith('ziyo_csrf='));
-  return found ? decodeURIComponent(found.slice(found.indexOf('=') + 1)) : '';
-}
-
 async function requestJson<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (options.method && options.method !== 'GET') headers['X-CSRF-Token'] = adminCsrfToken || csrfCookie();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: options.method || 'GET', credentials: 'include', cache: 'no-store', headers,
+    response = await adminFetch(`${API_BASE_URL}${path}`, {
+      method: options.method || 'GET', cache: 'no-store',
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
   } catch {
@@ -60,8 +47,6 @@ async function requestJson<T>(path: string, options: { method?: string; body?: u
   const contentType = response.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await response.json().catch(() => ({})) : {};
   if (!response.ok) {
-    if (response.status === 401) adminCsrfToken = '';
-    if (response.status === 401) window.dispatchEvent(new Event('ziyotech-admin-session-expired'));
     const message = response.status === 404 && !contentType.includes('application/json')
       ? `Project Management routes are not registered on the configured API at ${API_BASE_URL || 'the local backend'}. Restart the original my_company backend after updating its server source.`
       : response.status === 404
@@ -170,7 +155,7 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
 
   useEffect(() => {
     void requestJson<{ csrfToken?: string }>('/api/admin/session')
-      .then((session) => { adminCsrfToken = session.csrfToken || ''; return load(); })
+      .then((session) => { setAdminCsrfToken(session.csrfToken); return load(); })
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : t.error));
   }, [load, t.error]);
 
@@ -356,8 +341,10 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
       setUploadProgress((previous) => ({ ...previous, [projectId]: { current: 0, total: files.length, percent: 0 } }));
       for (const [index, file] of files.entries()) {
         const caption = files.length > 1 ? `${title} — ${file.name}` : title;
+        const csrfToken = await refreshAdminCsrfToken();
+        if (!csrfToken) throw new Error('Administrator session expired. Sign in again to manage projects.');
         await uploadBinary(`${API_BASE_URL}/api/admin/client-projects/projects/${projectId}/resources/upload`, 'POST', file, {
-          'X-CSRF-Token': adminCsrfToken || csrfCookie(), 'X-Resource-Title': encodeURIComponent(caption),
+          'X-CSRF-Token': csrfToken, 'X-Resource-Title': encodeURIComponent(caption),
           'X-Resource-Description': encodeURIComponent(description), 'X-Resource-Visibility': visibility,
           'X-Resource-File-Name': encodeURIComponent(file.name), 'X-Resource-Category': category,
         }, (percent) => setUploadProgress((previous) => ({ ...previous, [projectId]: { current: index + 1, total: files.length, percent } })));
@@ -369,8 +356,10 @@ export const ClientProjectManagementView: React.FC<{ selectedCompanyId?: string;
   };
 
   const replaceProjectMedia = async (projectId: string, resource: Resource, file: File) => run(async () => {
+    const csrfToken = await refreshAdminCsrfToken();
+    if (!csrfToken) throw new Error('Administrator session expired. Sign in again to manage projects.');
     const headers = {
-      'X-CSRF-Token': adminCsrfToken || csrfCookie(),
+      'X-CSRF-Token': csrfToken,
       'X-Resource-File-Name': encodeURIComponent(file.name),
       'X-Resource-Title': encodeURIComponent(resource.title),
       'X-Resource-Description': encodeURIComponent(resource.description || ''),

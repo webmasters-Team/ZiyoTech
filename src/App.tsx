@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { API_BASE_URL } from './lib/api';
-import { clearAdminAuth } from './lib/adminAuth';
+import { clearAdminAuth, refreshUserCsrfToken } from './lib/adminAuth';
 import { createPortal } from 'react-dom';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlatformProvider } from './context/PlatformContext';
@@ -1986,8 +1986,7 @@ function AppContent() {
         });
         if (!response.ok && response.status !== 401) return false;
       } else {
-        const csrfCookie = document.cookie.split('; ').find((part) => /(?:^|__Host-)ziyo_csrf=/.test(part));
-        const csrfToken = decodeURIComponent(csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '');
+        const csrfToken = await refreshUserCsrfToken();
         if (csrfToken) {
           const response = await fetch(`${ASSISTANT_API_BASE}/api/auth/logout`, {
             method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrfToken },
