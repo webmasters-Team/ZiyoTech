@@ -1152,7 +1152,8 @@ app.post('/api/auth/register', rejectUntrustedAuthOrigin, authRateLimit(10), asy
     }
     const session = await createUserSession(identity.uid, identity.authTimeSeconds);
     setUserCookies(res, session);
-    return res.status(201).json({ success: true, user: session.user, expiresAt: session.expiresAt });
+    res.set('Cache-Control', 'private, no-store');
+    return res.status(201).json({ success: true, user: session.user, expiresAt: session.expiresAt, csrfToken: session.csrfToken });
   } catch (error) {
     return sendUserAuthError(res, error);
   }
@@ -1168,14 +1169,16 @@ app.post('/api/auth/session', rejectUntrustedAuthOrigin, authRateLimit(12), asyn
     await syncFirebaseProfile(identity);
     const session = await createUserSession(identity.uid, identity.authTimeSeconds);
     setUserCookies(res, session);
-    return res.json({ success: true, user: session.user, expiresAt: session.expiresAt });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ success: true, user: session.user, expiresAt: session.expiresAt, csrfToken: session.csrfToken });
   } catch (error) {
     return sendUserAuthError(res, error);
   }
 });
 
 app.get('/api/auth/me', rejectUntrustedAuthOrigin, requireUserSession, (req, res) => {
-  return res.json({ user: req.userSession.user });
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ user: req.userSession.user, csrfToken: readCookie(req, USER_CSRF_COOKIE) });
 });
 
 app.patch('/api/auth/me', rejectUntrustedAuthOrigin, requireUserSession, requireUserCsrf, async (req, res) => {
@@ -1326,6 +1329,7 @@ app.post('/api/admin/login', rejectUntrustedAuthOrigin, authRateLimit(8), async 
     const session = await issueAdminSession(user.id, user.credentialVersion);
     if (!session) return res.status(403).json({ error: 'The administrator account is unavailable.' });
     setAdminCookies(res, session);
+    res.set('Cache-Control', 'private, no-store');
     return res.json({ success: true, expiresAt: session.expiresAt, user: session.user, csrfToken: session.csrfToken });
   } catch {
     return res.status(500).json({ error: 'Unable to complete administrator sign-in.' });
@@ -1333,6 +1337,7 @@ app.post('/api/admin/login', rejectUntrustedAuthOrigin, authRateLimit(8), async 
 });
 
 app.get('/api/admin/session', rejectUntrustedAuthOrigin, requireAdminAuth, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   return res.json({ authenticated: true, user: req.admin, csrfToken: req.adminSession ? readCookie(req, ADMIN_CSRF_COOKIE) : readCookie(req, USER_CSRF_COOKIE) });
 });
 

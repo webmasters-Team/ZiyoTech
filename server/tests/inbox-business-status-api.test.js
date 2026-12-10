@@ -20,7 +20,7 @@ async function unusedPort() {
 const cookieHeader = (response) => (response.headers.getSetCookie?.() || []).map((value) => value.split(';', 1)[0]).join('; ');
 
 async function startServer(serverPath, sqlitePath, cwd, port) {
-  const env = { ...process.env, NODE_ENV: 'test', SQLITE_PATH: sqlitePath, PORT: String(port), HOST: '127.0.0.1', ZIYOTECH_SKIP_ANALYTICS_MAINTENANCE: '1' };
+  const env = { ...process.env, NODE_ENV: 'test', SQLITE_PATH: sqlitePath, PORT: String(port), HOST: '127.0.0.1', AUTH_ALLOWED_ORIGINS: 'https://www.ziyotech.net', ZIYOTECH_SKIP_ANALYTICS_MAINTENANCE: '1' };
   delete env.DATABASE_URL;
   delete env.TELEGRAM_BOT_TOKEN;
   const child = spawn(process.execPath, [serverPath], { cwd, env, stdio: 'ignore', windowsHide: true });
@@ -54,6 +54,10 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     const auth = await import('../adminAuthService.js');
     const credentials = await auth.hashAdminPassword('isolated-inbox-test-password');
     await auth.saveAdminCredential({ accountId: 'inbox-test-admin', username: 'InboxTestAdmin', ...credentials });
+    await db.prepare(`INSERT INTO user_accounts (id, email, full_name, auth_provider, email_verified, role) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run('csrf-test-user', 'csrf-user@example.test', 'CSRF Test User', 'password', 1, 'user');
+    const accountService = await import('../userAccountService.js');
+    const regularSession = await accountService.createUserSession('csrf-test-user', Math.floor(Date.now() / 1000));
     await dbModule.closeDatabase();
 
     const port = await unusedPort();
@@ -72,6 +76,62 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     assert.equal(login.status, 200);
     const cookies = cookieHeader(login);
     const headers = { Cookie: cookies };
+
+    const adminSessionResponse = await fetch(`${baseUrl}/api/admin/session`, {
+      headers: { ...headers, Origin: 'https://www.ziyotech.net' },
+    });
+    assert.equal(adminSessionResponse.status, 200);
+    assert.equal(adminSessionResponse.headers.get('access-control-allow-origin'), 'https://www.ziyotech.net');
+    assert.equal(adminSessionResponse.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(adminSessionResponse.headers.get('cache-control') || '', /private.*no-store/);
+    const adminSession = await adminSessionResponse.json();
+    const loginPayload = await login.clone().json();
+    assert.equal(typeof adminSession.csrfToken, 'string');
+    assert.equal(adminSession.csrfToken, loginPayload.csrfToken);
+
+    const preflight = await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://www.ziyotech.net',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,x-csrf-token',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://www.ziyotech.net');
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(preflight.headers.get('access-control-allow-headers') || '', /x-csrf-token/i);
+
+    const missingCsrf = await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, {
+      method: 'POST', headers: { ...headers, Origin: 'https://www.ziyotech.net', 'Content-Type': 'application/json' }, body: JSON.stringify({}),
+    });
+    assert.equal(missingCsrf.status, 403);
+    const incorrectCsrf = await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, {
+      method: 'POST', headers: { ...headers, Origin: 'https://www.ziyotech.net', 'Content-Type': 'application/json', 'X-CSRF-Token': '0'.repeat(64) }, body: JSON.stringify({}),
+    });
+    assert.equal(incorrectCsrf.status, 403);
+    const validCsrf = await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, {
+      method: 'POST', headers: { ...headers, Origin: 'https://www.ziyotech.net', 'Content-Type': 'application/json', 'X-CSRF-Token': adminSession.csrfToken }, body: JSON.stringify({}),
+    });
+    assert.equal(validCsrf.status, 400, 'a valid admin CSRF token passes the security middleware and reaches request validation');
+
+    const regularCookies = `ziyotech_session=${regularSession.token}; ziyo_csrf=${regularSession.csrfToken}`;
+    const regularMe = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: regularCookies, Origin: 'https://www.ziyotech.net' },
+    });
+    assert.equal(regularMe.status, 200);
+    assert.match(regularMe.headers.get('cache-control') || '', /private.*no-store/);
+    const regularMePayload = await regularMe.json();
+    assert.equal(regularMePayload.csrfToken, regularSession.csrfToken);
+    assert.notEqual(regularMePayload.csrfToken, adminSession.csrfToken, 'regular and admin CSRF tokens stay session-specific');
+    assert.equal((await fetch(`${baseUrl}/api/admin/session`, { headers: { Cookie: regularCookies } })).status, 403,
+      'a regular account cannot use the admin session endpoint');
+    assert.equal((await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, {
+      method: 'POST', headers: { Cookie: regularCookies, 'Content-Type': 'application/json', 'X-CSRF-Token': regularSession.csrfToken }, body: JSON.stringify({}),
+    })).status, 403, 'a regular user CSRF token cannot authorize the admin Telegram endpoint');
+    assert.equal((await fetch(`${baseUrl}/api/auth/me`, {
+      method: 'PATCH', headers: { Cookie: regularCookies, 'Content-Type': 'application/json', 'X-CSRF-Token': regularSession.csrfToken }, body: JSON.stringify({ displayName: 'CSRF User Updated' }),
+    })).status, 200, 'the regular user can perform a CSRF-protected operation with its own session token');
 
     const seededTestList = await fetch(`${baseUrl}/api/businesses`, { headers });
     assert.equal(seededTestList.status, 200);
@@ -195,6 +255,20 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
 
     const invalidBusiness = await fetch(`${baseUrl}/api/integrations/telegram/status?businessId=missing-business`, { headers });
     assert.equal(invalidBusiness.status, 404);
+
+    const logout = await fetch(`${baseUrl}/api/admin/logout`, {
+      method: 'POST', headers: { ...headers, 'X-CSRF-Token': adminSession.csrfToken },
+    });
+    assert.equal(logout.status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/session`, { headers })).status, 401);
+    const loginAgain = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'InboxTestAdmin', password: 'isolated-inbox-test-password' }),
+    });
+    assert.equal(loginAgain.status, 200);
+    const reloginPayload = await loginAgain.json();
+    assert.equal(typeof reloginPayload.csrfToken, 'string');
+    assert.notEqual(reloginPayload.csrfToken, adminSession.csrfToken, 'a subsequent login receives a fresh session-bound CSRF token');
   } finally {
     if (child && child.exitCode === null) {
       const exited = new Promise((resolve) => child.once('exit', resolve));
