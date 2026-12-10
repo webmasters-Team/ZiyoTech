@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { API_BASE_URL } from '../../lib/api';
+import { adminFetch } from '../../lib/adminAuth';
 import { BriefcaseBusiness, Plus, RefreshCw, Save, Send, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 
 type Company = { id: string; companyName: string; status: 'active'|'inactive'; projectCount: number };
@@ -11,15 +12,14 @@ type StageDraft = { completionPercentage:number; weight:number; progressMode:Sta
 type Project = { id: string; companyId: string; companyName: string; title: string; description: string; status: string; targetCompletionDate?: string; estimatedCompletionDate?: string; startDate?: string; draftCompletionPercentage:number; publishedCompletionPercentage:number; progressRevision:number; progressPublishedRevision:number; progress: { overallPercentage:number; currentStage:{title:string}|null; completedMilestoneCount:number; remainingMilestoneCount:number; overdueMilestoneCount:number; completedTaskCount:number; remainingTaskCount:number }; stages:Stage[]; activity?:Array<{id:string;eventType:string;createdAt:string}> };
 
 async function getJson<T>(path:string):Promise<T> {
-  const response=await fetch(`${API_BASE_URL}${path}`,{credentials:'include',cache:'no-store'});
+  const response=await adminFetch(`${API_BASE_URL}${path}`,{cache:'no-store'});
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error((data as {error?:string}).error || 'Request failed');
   return data as T;
 }
 
 async function mutateJson<T>(path:string,method:string,body:unknown):Promise<T> {
-  const csrf=document.cookie.split(';').map(value=>value.trim()).find(value=>value.startsWith('ziyo_admin_csrf=')||value.startsWith('__Host-ziyo_admin_csrf='))?.split('=').slice(1).join('=')||'';
-  const response=await fetch(`${API_BASE_URL}${path}`,{method,credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)},body:JSON.stringify(body)});
+  const response=await adminFetch(`${API_BASE_URL}${path}`,{method,cache:'no-store',body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error((data as {error?:string}).error||'Progress could not be saved');
   return data as T;

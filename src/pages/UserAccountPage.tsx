@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { refreshUserCsrfToken, setUserCsrfToken } from '../lib/adminAuth';
 import {
   applyActionCode,
   checkActionCode,
@@ -52,10 +53,17 @@ const AUTH_API_BASE = API_BASE_URL;
 async function authRequest(path: string, options: RequestInit = {}) {
   let response: Response;
   try {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers);
+    if (options.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    if ((path === 'logout' || (path === 'me' && method === 'PATCH')) && !headers.has('X-CSRF-Token')) {
+      const csrfToken = await refreshUserCsrfToken();
+      if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
+    }
     response = await fetch(`${AUTH_API_BASE}/api/auth/${path}`, {
       ...options,
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      headers,
     });
   } catch {
     const error = new Error('Unable to reach the ZiyoTech account server.') as Error & { code: string };
@@ -64,17 +72,14 @@ async function authRequest(path: string, options: RequestInit = {}) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401) setUserCsrfToken('');
     const error = new Error(data.error || 'Account service is unavailable.');
     Object.assign(error, { code: data.code, status: response.status });
     throw error;
   }
+  if (typeof data.csrfToken === 'string') setUserCsrfToken(data.csrfToken);
+  if (path === 'logout') setUserCsrfToken('');
   return data;
-}
-
-function csrfCookie() {
-  const cookies = document.cookie.split(';').map((value) => value.trim());
-  const found = cookies.find((value) => value.startsWith('__Host-ziyo_csrf=')) || cookies.find((value) => value.startsWith('ziyo_csrf='));
-  return found ? decodeURIComponent(found.slice(found.indexOf('=') + 1)) : '';
 }
 
 function firebaseErrorMessage(error: unknown, language: string) {
@@ -353,7 +358,6 @@ export default function UserAccountPage({ onClose }: { onClose: () => void }) {
     try {
       const data = await authRequest('me', {
         method: 'PATCH',
-        headers: { 'X-CSRF-Token': csrfCookie() },
         body: JSON.stringify({ displayName: name }),
       });
       setProfile(data.user);
@@ -368,7 +372,7 @@ export default function UserAccountPage({ onClose }: { onClose: () => void }) {
   const handleLogout = async () => {
     setBusy(true); setError('');
     try {
-      await authRequest('logout', { method: 'POST', headers: { 'X-CSRF-Token': csrfCookie() }, body: '{}' });
+      await authRequest('logout', { method: 'POST', body: '{}' });
       if (auth) await signOut(auth);
       setProfile(null); setVerificationUser(null); setView('login'); setNotice(''); setPassword('');
     } catch (logoutError) { setError(firebaseErrorMessage(logoutError, language)); }
