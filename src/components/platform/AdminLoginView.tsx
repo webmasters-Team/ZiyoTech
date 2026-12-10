@@ -3,12 +3,12 @@ import { API_BASE_URL } from '../../lib/api';
 import { ArrowLeft, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '../common/BrandLogo';
 import { useLanguage } from '../../context/LanguageContext';
+import { setAdminCsrfToken } from '../../lib/adminAuth';
 
 interface AdminLoginViewProps {
   onBackToSite: () => void;
   onLogin: () => void;
 }
-
 
 export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToSite, onLogin }) => {
   const { language } = useLanguage();
@@ -25,7 +25,8 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToSite, on
       try {
         const secureSession = await fetch(`${API_BASE_URL}/api/admin/session`, { credentials: 'include' });
         if (!secureSession.ok || !secureSession.headers.get('content-type')?.includes('application/json')) return;
-        const session = await secureSession.json() as { authenticated?: boolean; user?: { id?: unknown; email?: unknown; name?: unknown } };
+        const session = await secureSession.json() as { authenticated?: boolean; csrfToken?: unknown; user?: { id?: unknown; email?: unknown; name?: unknown } };
+        setAdminCsrfToken(session.csrfToken);
         const validIdentity = typeof session.user?.id === 'string' && typeof session.user.email === 'string' && typeof session.user.name === 'string';
         if (!cancelled && session.authenticated === true && validIdentity) onLogin();
       } catch {
@@ -52,7 +53,8 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToSite, on
         body: JSON.stringify({ username: username.trim(), password }),
       });
       const isJson = response.headers.get('content-type')?.includes('application/json');
-      const data = isJson ? await response.json().catch(() => ({})) as { success?: boolean; error?: string; user?: { id?: unknown; email?: unknown; name?: unknown } } : {};
+      const data = isJson ? await response.json().catch(() => ({})) as { success?: boolean; error?: string; csrfToken?: unknown; user?: { id?: unknown; email?: unknown; name?: unknown } } : {};
+      setAdminCsrfToken(data.csrfToken);
       const validIdentity = typeof data.user?.id === 'string' && typeof data.user.email === 'string' && typeof data.user.name === 'string';
       if (!response.ok || data.success !== true || !validIdentity) {
         setError(data.error || (language === 'ru' ? 'Не удалось выполнить вход.' : language === 'uz' ? 'Kirish amalga oshmadi.' : 'Sign-in failed.'));

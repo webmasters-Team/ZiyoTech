@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { setAdminCsrfToken } from '../lib/adminAuth';
 
 interface SalesAiLoginProps {
   onLogin: () => void;
@@ -26,6 +27,7 @@ export default function SalesAiLogin({ onLogin }: SalesAiLoginProps) {
       });
 
       const data = await response.json();
+      setAdminCsrfToken(data.csrfToken);
 
       if (!response.ok) {
         setError(data.error || 'Login failed.');

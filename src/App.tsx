@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { API_BASE_URL } from './lib/api';
+import { clearAdminAuth } from './lib/adminAuth';
 import { createPortal } from 'react-dom';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlatformProvider } from './context/PlatformContext';
@@ -1895,6 +1896,7 @@ function AppContent() {
     syncPageFromLocation();
 
     const onAdminSessionExpired = () => {
+      clearAdminAuth();
       setIsAdminAuthenticated(false);
       setCurrentPage('admin-login');
       if (window.location.pathname !== '/admin') window.history.pushState({}, '', '/admin');
@@ -1993,6 +1995,7 @@ function AppContent() {
           if (!response.ok && response.status !== 401) return false;
         }
       }
+      clearAdminAuth();
       setIsAdminAuthenticated(false);
       setCurrentPage('admin-login');
       window.history.pushState({}, '', '/admin');

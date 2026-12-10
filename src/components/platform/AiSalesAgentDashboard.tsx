@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../../lib/api';
+import { adminFetch, refreshAdminCsrfToken, setAdminCsrfToken } from '../../lib/adminAuth';
 import {
   Activity,
   ArrowUpRight,
@@ -234,15 +235,6 @@ const getAdminSession = () => {
   }
 };
 
-const getAuthHeaders = () => {
-  const csrfCookie = typeof document === 'undefined' ? '' : document.cookie.split('; ').find((part) => /(?:^|__Host-)ziyo_(?:admin_)?csrf=/.test(part));
-  const csrfToken = csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '';
-  return {
-    'Content-Type': 'application/json',
-    ...(csrfToken ? { 'X-CSRF-Token': decodeURIComponent(csrfToken) } : {}),
-  };
-};
-
 const BusinessSummary: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
   <div className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2">
     <div className="text-[10px] text-slate-500">{label}</div>
@@ -250,24 +242,19 @@ const BusinessSummary: React.FC<{ label: string; value: string | number }> = ({ 
   </div>
 );
 
-const adminFetch = (url: string, options: RequestInit = {}) => {
-  const headers = new Headers(getAuthHeaders());
-  new Headers(options.headers).forEach((value, key) => headers.set(key, value));
-  return fetch(url, { ...options, credentials: 'include', headers }).then((response) => {
-    if (response.status === 401) window.dispatchEvent(new Event('ziyotech-admin-session-expired'));
-    return response;
-  });
-};
-
 function uploadProductMediaBinary<T>(url: string, file: File, onProgress: (percent: number) => void, primary = false) {
-  return new Promise<T>((resolve, reject) => {
+  return new Promise<T>(async (resolve, reject) => {
+    const csrfToken = await refreshAdminCsrfToken();
     const request = new XMLHttpRequest();
     request.open('POST', url);
     request.withCredentials = true;
     request.timeout = 30000;
-    const headers = getAuthHeaders();
-    for (const [key, value] of Object.entries(headers)) request.setRequestHeader(key, key.toLowerCase() === 'content-type' ? file.type : value);
-    if (primary) request.setRequestHeader('X-Product-Primary', 'true');
+    const headers = {
+      'Content-Type': file.type,
+      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+      ...(primary ? { 'X-Product-Primary': 'true' } : {}),
+    };
+    for (const [key, value] of Object.entries(headers)) request.setRequestHeader(key, value);
     request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
     request.onerror = () => reject(new Error('The browser could not receive an upload response. Check the backend connection and browser CORS errors, then retry.'));
     request.ontimeout = () => reject(new Error('Product media upload timed out after 30 seconds. Check the connection and retry.'));
@@ -548,7 +535,8 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
     let cancelled = false;
     void adminFetch(`${API_BASE_URL}/api/admin/session`).then(async (response) => {
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Administrator session is missing. Sign in again.');
-      const payload = await response.json() as { authenticated?: boolean; user?: { id?: unknown; name?: unknown; email?: unknown } };
+      const payload = await response.json() as { authenticated?: boolean; csrfToken?: unknown; user?: { id?: unknown; name?: unknown; email?: unknown } };
+      setAdminCsrfToken(payload.csrfToken);
       if (payload.authenticated !== true || typeof payload.user?.id !== 'string' || typeof payload.user.name !== 'string' || typeof payload.user.email !== 'string') throw new Error('Administrator session is missing. Sign in again.');
       if (cancelled) return;
       if (payload.user) {

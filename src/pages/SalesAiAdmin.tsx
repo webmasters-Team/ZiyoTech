@@ -1,17 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { adminFetch as sharedAdminFetch, setAdminCsrfToken } from '../lib/adminAuth';
 
-const adminRequest = (url: string, init: RequestInit = {}) => {
-  const csrfCookie = document.cookie.split('; ').find((part) => /(?:^|__Host-)ziyo_(?:admin_)?csrf=/.test(part));
-  const csrfToken = decodeURIComponent(csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '');
-  const headers = new Headers(init.headers);
-  if (init.body) headers.set('Content-Type', 'application/json');
-  if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
-  return fetch(url, { ...init, headers, credentials: 'include' }).then((response) => {
-    if (response.status === 401) window.dispatchEvent(new Event('ziyotech-admin-session-expired'));
-    return response;
-  });
-};
+const adminRequest = (url: string, init: RequestInit = {}) => sharedAdminFetch(url, init).then((response) => {
+  if (response.status === 401) window.dispatchEvent(new Event('ziyotech-admin-session-expired'));
+  return response;
+});
 
 interface SalesAiAdminProps {
   businessId?: string;
