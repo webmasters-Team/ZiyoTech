@@ -1,166 +1,130 @@
-import React, { useMemo, useState } from 'react';
-import { BarChart3, Clock3, Coins, UsersRound } from 'lucide-react';
+import React, { useState } from 'react';
+import { BarChart3, TrendingUp, PieChart, Workflow } from 'lucide-react';
 import { Language } from '../../types';
 
 type Props = { language: Language };
+type Scenario = 'before' | 'after';
 
 const copy = {
   en: {
-    eyebrow: 'Interactive planning tool', title: 'Model the potential impact of automation',
-    intro: 'Adjust the assumptions to explore an illustrative scenario for your business. These estimates are not measured ZiyoTech customer results or a guarantee.',
-    assumptions: 'Your assumptions', visitors: 'Monthly visitors', conversion: 'Current conversion rate',
-    order: 'Average order value (UZS)', uplift: 'Illustrative conversion lift', growth: 'Monthly revenue growth assumption',
-    response: 'Current response time (minutes)', responseGain: 'Modeled response-time reduction',
-    conversations: 'Monthly support conversations', handleTime: 'Manual minutes per conversation', automation: 'Share of work automated',
-    hourlyCost: 'Team cost per hour (UZS)', estimate: 'Illustrative estimate', revenue: 'Monthly revenue comparison',
-    baseline: 'Current scenario', assisted: 'With modeled AI lift', projection: 'Six-month revenue projection',
-    projectionDesc: 'Applies your growth assumption and conversion lift each month.', responseMetric: 'Modeled response time',
-    responseDesc: 'Based on the reduction assumption you selected.', savings: 'Potential monthly labor savings',
-    savingsDesc: 'Automated conversation minutes × team hourly cost.', workload: 'Workload share automated',
-    funnel: 'Illustrative sales funnel', funnelDesc: 'Visits → engaged inquiries → current-rate orders.', visits: 'Visits', inquiries: 'Engaged inquiries', orders: 'Orders at current rate',
-    months: 'Month', illustrative: 'Illustrative only · Change assumptions to explore scenarios.',
+    eyebrow: 'Illustrative business scenarios', title: 'Where thoughtful automation can make a difference',
+    intro: 'Example visualizations show possible patterns only. They are not measured customer results, forecasts, or guarantees.',
+    illustrative: 'Illustrative estimates · outcomes depend on your business, data, and implementation.',
+    revenue: 'Revenue growth', revenueDesc: 'A sample revenue index over six periods, compared with a modeled automation scenario.',
+    baseline: 'Current process', ai: 'Illustrative with AI', period: 'Period', index: 'Revenue index · baseline = 100',
+    cost: 'Operational cost reduction', costDesc: 'Illustrative cost index across common business activities. The scenario is not a measured saving or guarantee.',
+    before: 'Current baseline', after: 'With modeled AI', baselineIndex: 'of baseline cost', percentOfBaseline: '% of baseline', support: 'Customer support', sales: 'Sales operations', admin: 'Administration', marketing: 'Marketing', data: 'Manual data processing',
+    work: 'Manual work vs. AI assistance', workDesc: 'Example relative handling time. Lower bars indicate less time for a routine task.',
+    task: 'Routine activity', manual: 'Manual', assisted: 'With configured AI', response: 'Customer response', orders: 'Order processing', qualification: 'Lead qualification', recommendations: 'Product recommendations', salesAssistance: 'Sales assistance', leadCollection: 'Lead collection', adminTask: 'Administrative work', relative: 'Relative handling time · illustrative',
+    funnel: 'AI sales conversion journey', funnelDesc: 'A fictional example of how inquiries may progress through a configured sales workflow.',
+    visitors: 'Customer inquiries', conversations: 'AI conversations', leads: 'Qualified leads', recommendationsStage: 'Product recommendations', customers: 'Potential sales',
+    more: 'Example journey', less: 'Fewer steps handled manually',
   },
   ru: {
-    eyebrow: 'Интерактивное планирование', title: 'Оцените потенциальный эффект автоматизации',
-    intro: 'Измените предположения, чтобы изучить примерный сценарий для вашего бизнеса. Это не измеренные результаты клиентов ZiyoTech и не гарантия.',
-    assumptions: 'Ваши предположения', visitors: 'Посетители в месяц', conversion: 'Текущая конверсия',
-    order: 'Средний чек (UZS)', uplift: 'Примерный рост конверсии', growth: 'Предполагаемый месячный рост выручки',
-    response: 'Текущее время ответа (минуты)', responseGain: 'Моделируемое сокращение времени ответа',
-    conversations: 'Диалогов поддержки в месяц', handleTime: 'Ручная обработка одного диалога (минуты)', automation: 'Доля автоматизированной работы',
-    hourlyCost: 'Стоимость часа команды (UZS)', estimate: 'Примерная оценка', revenue: 'Сравнение месячной выручки',
-    baseline: 'Текущий сценарий', assisted: 'С моделируемым ростом AI', projection: 'Прогноз выручки на шесть месяцев',
-    projectionDesc: 'Учитывает ваши предположения о росте и повышении конверсии.', responseMetric: 'Моделируемое время ответа',
-    responseDesc: 'Рассчитано по выбранному сокращению времени.', savings: 'Возможная экономия труда в месяц',
-    savingsDesc: 'Автоматизированные минуты диалогов × стоимость часа команды.', workload: 'Доля автоматизированной нагрузки',
-    funnel: 'Примерная воронка продаж', funnelDesc: 'Посещения → заинтересованные обращения → заказы по текущей конверсии.', visits: 'Посещения', inquiries: 'Заинтересованные обращения', orders: 'Заказы по текущей конверсии',
-    months: 'Месяц', illustrative: 'Только пример · Меняйте параметры для изучения сценариев.',
+    eyebrow: 'Примеры сценариев для бизнеса', title: 'Где продуманная автоматизация может помочь',
+    intro: 'Примеры показывают возможные сценарии. Это не измеренные результаты клиентов, прогнозы или гарантии.',
+    illustrative: 'Иллюстративные оценки · результат зависит от бизнеса, данных и реализации.',
+    revenue: 'Рост выручки', revenueDesc: 'Пример индекса выручки за шесть периодов: текущий процесс и сценарий с автоматизацией.',
+    baseline: 'Текущий процесс', ai: 'Пример с AI', period: 'Период', index: 'Индекс выручки · база = 100',
+    cost: 'Снижение операционных затрат', costDesc: 'Иллюстративный индекс затрат по типовым задачам. Это не измеренная экономия и не гарантия.',
+    before: 'Текущий базовый уровень', after: 'Пример с AI', baselineIndex: 'от базовых затрат', percentOfBaseline: '% от базы', support: 'Поддержка клиентов', sales: 'Операции продаж', admin: 'Администрирование', marketing: 'Маркетинг', data: 'Ручная обработка данных',
+    work: 'Ручная работа и помощь AI', workDesc: 'Пример относительного времени выполнения. Меньше — быстрее для типовой задачи.',
+    task: 'Типовая задача', manual: 'Вручную', assisted: 'С настроенным AI', response: 'Ответ клиенту', orders: 'Обработка заказа', qualification: 'Квалификация лида', recommendations: 'Рекомендации товаров', salesAssistance: 'Помощь в продажах', leadCollection: 'Сбор лидов', adminTask: 'Административная работа', relative: 'Относительное время · пример',
+    funnel: 'Путь к продаже с AI', funnelDesc: 'Вымышленный пример перехода обращений по настроенному процессу продаж.',
+    visitors: 'Запросы клиентов', conversations: 'Диалоги AI', leads: 'Квалифицированные лиды', recommendationsStage: 'Рекомендации товаров', customers: 'Потенциальные продажи',
+    more: 'Пример пути', less: 'Меньше ручных шагов',
   },
   uz: {
-    eyebrow: 'Interaktiv rejalashtirish', title: 'Avtomatlashtirishning ehtimoliy ta’sirini hisoblang',
-    intro: 'Biznesingiz uchun taxminiy holatni ko‘rish uchun parametrlarni o‘zgartiring. Bu ZiyoTech mijozlarining o‘lchangan natijasi yoki kafolat emas.',
-    assumptions: 'Sizning taxminlaringiz', visitors: 'Oylik tashrifchilar', conversion: 'Joriy konversiya',
-    order: 'O‘rtacha buyurtma qiymati (UZS)', uplift: 'Taxminiy konversiya o‘sishi', growth: 'Oylik daromad o‘sishi taxmini',
-    response: 'Joriy javob vaqti (daqiqa)', responseGain: 'Modellashtirilgan javob vaqti qisqarishi',
-    conversations: 'Oylik yordam suhbatlari', handleTime: 'Har bir suhbat uchun qo‘lda sarflanadigan daqiqa', automation: 'Avtomatlashtiriladigan ish ulushi',
-    hourlyCost: 'Jamoaning bir soatlik qiymati (UZS)', estimate: 'Taxminiy hisob', revenue: 'Oylik daromad taqqoslanishi',
-    baseline: 'Joriy holat', assisted: 'Modellashtirilgan AI o‘sishi bilan', projection: 'Olti oylik daromad prognozi',
-    projectionDesc: 'Siz tanlagan o‘sish va konversiya taxminlarini qo‘llaydi.', responseMetric: 'Modellashtirilgan javob vaqti',
-    responseDesc: 'Siz tanlagan qisqarish taxmini asosida.', savings: 'Ehtimoliy oylik mehnat tejalishi',
-    savingsDesc: 'Avtomatlashtirilgan suhbat daqiqalari × jamoa soatlik qiymati.', workload: 'Avtomatlashtirilgan ish ulushi',
-    funnel: 'Taxminiy savdo voronkasi', funnelDesc: 'Tashriflar → qiziqqan murojaatlar → joriy konversiya bo‘yicha buyurtmalar.', visits: 'Tashriflar', inquiries: 'Qiziqqan murojaatlar', orders: 'Joriy konversiyadagi buyurtmalar',
-    months: 'Oy', illustrative: 'Faqat taxminiy · Turli holatlarni ko‘rish uchun parametrlarni o‘zgartiring.',
+    eyebrow: 'Biznes uchun namunaviy holatlar', title: 'O‘ylangan avtomatlashtirish qanday yordam berishi mumkin',
+    intro: 'Misol grafiklar ehtimoliy holatlarni ko‘rsatadi. Ular mijozlarning o‘lchangan natijasi, prognoz yoki kafolat emas.',
+    illustrative: 'Namunaviy taxminlar · natija biznes, ma’lumot va joriy etishga bog‘liq.',
+    revenue: 'Daromad o‘sishi', revenueDesc: 'Olti davr uchun namunaviy daromad indeksi: amaldagi jarayon va avtomatlashtirish holati.',
+    baseline: 'Amaldagi jarayon', ai: 'AI bilan namuna', period: 'Davr', index: 'Daromad indeksi · boshlang‘ich = 100',
+    cost: 'Operatsion xarajatlarni kamaytirish', costDesc: 'Odatdagi biznes faoliyatlari uchun namunaviy xarajat indeksi. Bu o‘lchangan tejam yoki kafolat emas.',
+    before: 'Joriy boshlang‘ich daraja', after: 'AI bilan namuna', baselineIndex: 'boshlang‘ich xarajatdan', percentOfBaseline: '% boshlang‘ichdan', support: 'Mijozlarga yordam', sales: 'Savdo jarayonlari', admin: 'Ma’muriy ishlar', marketing: 'Marketing', data: 'Ma’lumotlarni qo‘lda qayta ishlash',
+    work: 'Qo‘lda ish va AI yordami', workDesc: 'Ish vaqtining nisbiy namunasi. Qisqaroq ustun odatiy vazifaga kamroq vaqtni bildiradi.',
+    task: 'Odatiy vazifa', manual: 'Qo‘lda', assisted: 'Sozlangan AI bilan', response: 'Mijozga javob', orders: 'Buyurtmani qayta ishlash', qualification: 'Leadni saralash', recommendations: 'Mahsulot tavsiyasi', salesAssistance: 'Savdo yordami', leadCollection: 'Leadlarni yig‘ish', adminTask: 'Ma’muriy ish', relative: 'Nisbiy vaqt · namuna',
+    funnel: 'AI savdo yo‘li', funnelDesc: 'So‘rovlar sozlangan savdo jarayonidan o‘tishining uydirma namunasi.',
+    visitors: 'Mijoz so‘rovlari', conversations: 'AI suhbatlari', leads: 'Saralangan leadlar', recommendationsStage: 'Mahsulot tavsiyalari', customers: 'Potensial savdolar',
+    more: 'Namunaviy yo‘l', less: 'Kamroq qo‘lda bajariladigan qadamlar',
   },
 } as const;
 
-const money = (value: number, language: Language, compact = false) => new Intl.NumberFormat(language, {
-  style: 'currency', currency: 'UZS', maximumFractionDigits: 0,
-  ...(compact ? { notation: 'compact' as const, maximumSignificantDigits: 3 } : {}),
-}).format(value);
+const colors = ['#22d3ee', '#818cf8', '#a78bfa', '#f59e0b', '#64748b'];
+const costNames = ['support', 'sales', 'admin', 'marketing', 'data'] as const;
+const costShares: Record<Scenario, number[]> = { before: [30, 24, 20, 14, 12], after: [24, 20, 17, 14, 9] };
+const workTasks = ['response', 'recommendations', 'salesAssistance', 'adminTask', 'leadCollection'] as const;
+const workRatios = [0.22, 0.62, 0.55, 0.35, 0.4];
+const funnelStages = [
+  { key: 'visitors', count: '10,000', width: 100 },
+  { key: 'conversations', count: '1,200', width: 76 },
+  { key: 'recommendationsStage', count: '660', width: 58 },
+  { key: 'leads', count: '450', width: 42 },
+  { key: 'customers', count: '120', width: 27 },
+] as const;
+const revenueCurrent = [100, 103, 106, 109, 112, 115];
+const revenueAssisted = [100, 108, 116, 124, 133, 142];
 
 export const AiBusinessImpactDashboard: React.FC<Props> = ({ language }) => {
   const t = copy[language] || copy.uz;
-  const [visitors, setVisitors] = useState(5000);
-  const [conversion, setConversion] = useState(2.5);
-  const [averageOrder, setAverageOrder] = useState(450000);
-  const [conversionLift, setConversionLift] = useState(20);
-  const [monthlyGrowth, setMonthlyGrowth] = useState(3);
-  const [responseMinutes, setResponseMinutes] = useState(30);
-  const [responseReduction, setResponseReduction] = useState(80);
-  const [conversations, setConversations] = useState(1200);
-  const [manualMinutes, setManualMinutes] = useState(6);
-  const [automationShare, setAutomationShare] = useState(45);
-  const [hourlyCost, setHourlyCost] = useState(50000);
+  const [scenario, setScenario] = useState<Scenario>('before');
+  const maxIndex = 150;
+  const point = (value: number, index: number) => `${42 + index * 90},${164 - (value / maxIndex) * 128}`;
+  const activeShares = costShares[scenario];
+  let angle = 0;
+  const activeTotal = activeShares.reduce((sum, share) => sum + share, 0);
+  const donut = activeShares.map((share, index) => {
+    const start = angle;
+    angle += (share / activeTotal) * 360;
+    return `${colors[index]} ${start}deg ${angle}deg`;
+  }).join(', ');
+  const names = costNames.map((key) => t[key]);
 
-  const metrics = useMemo(() => {
-    const base = visitors * (conversion / 100) * averageOrder;
-    const lifted = visitors * Math.min(1, (conversion / 100) * (1 + conversionLift / 100)) * averageOrder;
-    const monthlySaved = conversations * manualMinutes * (automationShare / 100) * (hourlyCost / 60);
-    const baseline = Array.from({ length: 6 }, (_, index) => base * ((1 + monthlyGrowth / 100) ** index));
-    const withAi = Array.from({ length: 6 }, (_, index) => lifted * ((1 + monthlyGrowth / 100) ** index));
-    return { base, lifted, monthlySaved, baseline, withAi,
-      response: responseMinutes * (1 - responseReduction / 100),
-      inquiries: Math.round(visitors * 0.28), orders: Math.round(visitors * conversion / 100),
-    };
-  }, [visitors, conversion, averageOrder, conversionLift, monthlyGrowth, responseMinutes, responseReduction, conversations, manualMinutes, automationShare, hourlyCost]);
+  return <section aria-labelledby="impact-dashboard-title" className="mt-16">
+    <header className="mb-6 max-w-3xl">
+      <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-cyan-800/70 bg-cyan-950/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.17em] text-cyan-200"><BarChart3 className="h-3.5 w-3.5" />{t.eyebrow}</div>
+      <h3 id="impact-dashboard-title" className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{t.title}</h3>
+      <p className="mt-2 text-sm leading-relaxed text-slate-400">{t.intro}</p>
+    </header>
 
-  const maxRevenue = Math.max(...metrics.baseline, ...metrics.withAi, 1);
-  const linePoints = (values: number[]) => values.map((value, index) => `${48 + index * 100},${196 - (value / maxRevenue) * 150}`).join(' ');
-  const formatCompact = (value: number) => money(value, language, true);
+    <div className="grid items-stretch gap-5 lg:grid-cols-2">
+      <article className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-cyan-400/10 text-cyan-300"><TrendingUp className="h-4 w-4" /></span><div><h4 className="font-semibold text-white">{t.revenue}</h4><p className="mt-1 text-xs leading-relaxed text-slate-400">{t.revenueDesc}</p></div></div>
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-slate-300"><span className="inline-flex items-center gap-2"><i className="h-0.5 w-5 bg-slate-400" />{t.baseline}</span><span className="inline-flex items-center gap-2"><i className="h-0.5 w-5 bg-cyan-400" />{t.ai}</span><span className="ml-auto text-slate-500">{t.index}</span></div>
+        <svg viewBox="0 0 520 195" className="ai-chart-enter mt-3 h-56 w-full" role="img" aria-label={t.revenue}>
+          {[0, 1, 2, 3].map((row) => <g key={row}><line x1="40" x2="510" y1={34 + row * 42} y2={34 + row * 42} stroke="#263244" strokeDasharray="3 5"/><text x="3" y={37 + row * 42} fill="#718096" fontSize="10">{150 - row * 50}</text></g>)}
+          <polyline points={revenueCurrent.map(point).join(' ')} fill="none" stroke="#94a3b8" strokeWidth="3" strokeDasharray="7 6" strokeLinecap="round" strokeLinejoin="round" />
+          <polyline points={revenueAssisted.map(point).join(' ')} fill="none" stroke="#22d3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+          {revenueCurrent.map((value, i) => <circle key={`a${i}`} cx={42 + i * 90} cy={164 - (value / maxIndex) * 128} r="3" fill="#94a3b8"><title>{`${t.baseline} · ${t.period} ${i + 1}: ${value}`}</title></circle>)}
+          {revenueAssisted.map((value, i) => <circle key={`b${i}`} cx={42 + i * 90} cy={164 - (value / maxIndex) * 128} r="4" fill="#22d3ee"><title>{`${t.ai} · ${t.period} ${i + 1}: ${value}`}</title></circle>)}
+          {revenueCurrent.map((_value, i) => <text key={`x${i}`} x={42 + i * 90} y="185" textAnchor="middle" fill="#94a3b8" fontSize="10">{i + 1}</text>)}
+        </svg>
+        <p className="text-[10px] text-slate-500">{t.illustrative}</p>
+      </article>
 
-  const Range = ({ label, value, min, max, step, onChange, output }: { label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void; output: string }) => (
-    <label className="block space-y-1.5">
-      <span className="flex items-center justify-between gap-3 text-[11px] text-slate-300"><span>{label}</span><span className="shrink-0 font-mono text-cyan-200">{output}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="h-1.5 w-full cursor-pointer accent-cyan-400" />
-    </label>
-  );
-
-  return (
-    <section aria-labelledby="impact-dashboard-title" className="mb-16 rounded-3xl border border-cyan-900/50 bg-[#080e1c] p-5 shadow-2xl shadow-blue-950/20 sm:p-7 lg:p-9">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-3xl">
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-cyan-800/70 bg-cyan-950/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.17em] text-cyan-200"><BarChart3 className="h-3.5 w-3.5" />{t.eyebrow}</div>
-          <h3 id="impact-dashboard-title" className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{t.title}</h3>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">{t.intro}</p>
+      <article className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-400/10 text-violet-300"><PieChart className="h-4 w-4" /></span><div><h4 className="font-semibold text-white">{t.cost}</h4><p className="mt-1 text-xs leading-relaxed text-slate-400">{t.costDesc}</p></div></div>
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={t.cost}><button type="button" aria-pressed={scenario === 'before'} onClick={() => setScenario('before')} className={`rounded-lg border px-3 py-1.5 text-[10px] font-semibold ${scenario === 'before' ? 'border-cyan-800 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{t.before}</button><button type="button" aria-pressed={scenario === 'after'} onClick={() => setScenario('after')} className={`rounded-lg border px-3 py-1.5 text-[10px] font-semibold ${scenario === 'after' ? 'border-cyan-800 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{t.after}</button></div>
+        <div className="mt-5 grid min-h-56 items-center gap-5 sm:grid-cols-[minmax(160px,0.85fr)_1fr]">
+          <div className="mx-auto grid h-44 w-44 place-items-center rounded-full transition-[background] duration-500" style={{ background: `conic-gradient(${donut})` }} role="img" aria-label={`${t.cost}: ${scenario === 'before' ? t.before : t.after}, ${activeTotal}% ${t.baselineIndex}`}><div className="grid h-28 w-28 place-items-center rounded-full bg-slate-900 text-center"><span className="text-[10px] leading-relaxed text-slate-400">{scenario === 'before' ? t.before : t.after}<br/><strong className="text-xl text-white">{activeTotal}%</strong><br/>{t.baselineIndex}</span></div></div>
+          <ul className="space-y-3">{names.map((name, index) => <li key={name} className="flex items-center justify-between gap-3 text-xs"><span className="flex min-w-0 items-center gap-2 text-slate-300"><i className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: colors[index] }} />{name}</span><strong className="tabular-nums text-slate-100">{activeShares[index]}{t.percentOfBaseline}</strong></li>)}</ul>
         </div>
-        <span className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-amber-700/40 bg-amber-950/30 px-3 py-2 text-[10px] font-semibold text-amber-200"><span className="h-1.5 w-1.5 rounded-full bg-amber-300" />{t.estimate}</span>
-      </div>
+        <p className="text-[10px] text-slate-500">{t.illustrative}</p>
+      </article>
 
-      <div className="grid gap-5 xl:grid-cols-[0.82fr_1.18fr]">
-        <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5">
-          <h4 className="mb-4 text-sm font-semibold text-white">{t.assumptions}</h4>
-          <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-            <Range label={t.visitors} value={visitors} min={500} max={30000} step={500} onChange={setVisitors} output={visitors.toLocaleString(language)} />
-            <Range label={t.conversion} value={conversion} min={0.5} max={10} step={0.5} onChange={setConversion} output={`${conversion}%`} />
-            <Range label={t.order} value={averageOrder} min={100000} max={5000000} step={100000} onChange={setAverageOrder} output={money(averageOrder, language)} />
-            <Range label={t.uplift} value={conversionLift} min={0} max={50} step={1} onChange={setConversionLift} output={`+${conversionLift}%`} />
-            <Range label={t.growth} value={monthlyGrowth} min={0} max={20} step={1} onChange={setMonthlyGrowth} output={`${monthlyGrowth}%`} />
-            <Range label={t.response} value={responseMinutes} min={1} max={120} step={1} onChange={setResponseMinutes} output={`${responseMinutes} min`} />
-            <Range label={t.responseGain} value={responseReduction} min={0} max={95} step={5} onChange={setResponseReduction} output={`${responseReduction}%`} />
-            <Range label={t.conversations} value={conversations} min={100} max={10000} step={100} onChange={setConversations} output={conversations.toLocaleString(language)} />
-            <Range label={t.handleTime} value={manualMinutes} min={1} max={30} step={1} onChange={setManualMinutes} output={`${manualMinutes} min`} />
-            <Range label={t.automation} value={automationShare} min={0} max={90} step={5} onChange={setAutomationShare} output={`${automationShare}%`} />
-            <Range label={t.hourlyCost} value={hourlyCost} min={10000} max={200000} step={5000} onChange={setHourlyCost} output={money(hourlyCost, language)} />
-          </div>
-        </div>
+      <article className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-400/10 text-blue-300"><BarChart3 className="h-4 w-4" /></span><div><h4 className="font-semibold text-white">{t.work}</h4><p className="mt-1 text-xs leading-relaxed text-slate-400">{t.workDesc}</p></div></div>
+        <div className="mt-5 flex items-center gap-4 text-[10px] text-slate-400"><span>{t.relative}</span><span className="ml-auto inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-slate-500" />{t.manual}</span><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-cyan-400" />{t.assisted}</span></div>
+        <div className="mt-4 space-y-4">{workTasks.map((key, index) => <div key={key}><div className="mb-1 flex items-center justify-between gap-2 text-[11px]"><span className="text-slate-300">{t[key]}</span><span className="text-slate-500">100 / {Math.round(workRatios[index] * 100)}</span></div><div className="grid grid-cols-2 gap-2"><div className="h-2.5 rounded-full bg-slate-800"><div className="h-full w-full rounded-full bg-slate-500" title={`${t.manual}: 100`} /></div><div className="h-2.5 rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-400 transition-all" style={{ width: `${workRatios[index] * 100}%` }} title={`${t.assisted}: ${Math.round(workRatios[index] * 100)}`} /></div></div></div>)}</div>
+        <p className="mt-4 text-[10px] text-slate-500">{t.illustrative}</p>
+      </article>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <article className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5 md:col-span-2">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h4 className="text-sm font-semibold text-white">{t.projection}</h4><p className="mt-1 text-[11px] text-slate-500">{t.projectionDesc}</p></div>
-              <div className="flex flex-wrap gap-x-4 gap-y-2 text-[10px] text-slate-300"><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-slate-500" />{t.baseline}</span><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-cyan-400" />{t.assisted}</span></div>
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
-              <svg viewBox="0 0 560 225" className="h-44 w-full overflow-visible" role="img" aria-label={t.projection}>
-                {[0, 1, 2, 3].map((line) => <line key={line} x1="40" x2="545" y1={46 + line * 50} y2={46 + line * 50} stroke="#1e293b" strokeDasharray="3 5" />)}
-                <polyline points={linePoints(metrics.baseline)} fill="none" stroke="#64748b" strokeWidth="3" strokeDasharray="7 6" strokeLinecap="round" strokeLinejoin="round" />
-                <polyline points={linePoints(metrics.withAi)} fill="none" stroke="#22d3ee" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-                {metrics.withAi.map((value, index) => <circle key={index} cx={48 + index * 100} cy={196 - (value / maxRevenue) * 150} r="3.5" fill="#22d3ee"><title>{`${t.months} ${index + 1}: ${money(value, language)}`}</title></circle>)}
-                {metrics.baseline.map((value, index) => <circle key={index} cx={48 + index * 100} cy={196 - (value / maxRevenue) * 150} r="2.5" fill="#94a3b8"><title>{`${t.months} ${index + 1}: ${money(value, language)}`}</title></circle>)}
-                {metrics.withAi.map((_value, index) => <text key={index} x={48 + index * 100} y="218" textAnchor="middle" fill="#94a3b8" fontSize="10">{index + 1}</text>)}
-              </svg>
-              <div className="flex gap-4 text-xs sm:flex-col sm:justify-center sm:gap-3"><div><p className="text-[10px] text-slate-500">{t.baseline}</p><p className="mt-0.5 font-semibold text-slate-200">{formatCompact(metrics.base)}</p></div><div><p className="text-[10px] text-slate-500">{t.assisted}</p><p className="mt-0.5 font-semibold text-cyan-200">{formatCompact(metrics.lifted)}</p></div></div>
-            </div>
-          </article>
-
-          <article className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5">
-            <div className="flex items-center gap-2 text-slate-400"><Clock3 className="h-4 w-4 text-indigo-300" /><span className="text-[10px] font-medium">{t.responseMetric}</span></div>
-            <p className="mt-3 text-2xl font-bold tabular-nums text-white">{metrics.response.toFixed(1)} <span className="text-xs font-medium text-slate-400">min</span></p><p className="mt-1 text-[10px] text-slate-500">{t.responseDesc}</p>
-          </article>
-          <article className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5">
-            <div className="flex items-center gap-2 text-slate-400"><Coins className="h-4 w-4 text-emerald-300" /><span className="text-[10px] font-medium">{t.savings}</span></div>
-            <p className="mt-3 text-2xl font-bold tabular-nums text-white">{formatCompact(metrics.monthlySaved)}</p><p className="mt-1 text-[10px] text-slate-500">{t.savingsDesc}</p>
-          </article>
-          <article className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5">
-            <div className="flex items-center gap-2 text-slate-400"><UsersRound className="h-4 w-4 text-violet-300" /><span className="text-[10px] font-medium">{t.workload}</span></div>
-            <p className="mt-3 text-2xl font-bold tabular-nums text-white">{automationShare}%</p><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-violet-400 transition-[width]" style={{ width: `${automationShare}%` }} /></div>
-          </article>
-          <article className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:p-5">
-            <h4 className="text-xs font-semibold text-white">{t.funnel}</h4><p className="mt-1 text-[10px] text-slate-500">{t.funnelDesc}</p>
-            <div className="mt-3 space-y-2.5">{[[t.visits, visitors, '#64748b'], [t.inquiries, metrics.inquiries, '#818cf8'], [t.orders, metrics.orders, '#22d3ee']].map(([label, value, color]) => <div key={String(label)}><div className="mb-1 flex justify-between gap-2 text-[10px]"><span className="text-slate-300">{label}</span><span className="font-mono text-slate-400">{Number(value).toLocaleString(language)}</span></div><div className="h-1.5 rounded-full bg-slate-800"><div className="h-full rounded-full" style={{ width: `${Math.max(1, (Number(value) / visitors) * 100)}%`, backgroundColor: String(color) }} /></div></div>)}</div>
-          </article>
-        </div>
-      </div>
-      <p className="mt-4 text-[10px] text-slate-500">{t.illustrative}</p>
-    </section>
-  );
+      <article className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
+        <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-400/10 text-emerald-300"><Workflow className="h-4 w-4" /></span><div><h4 className="font-semibold text-white">{t.funnel}</h4><p className="mt-1 text-xs leading-relaxed text-slate-400">{t.funnelDesc}</p></div></div>
+        <div className="mt-6 space-y-2">{funnelStages.map((stage, index) => <div key={stage.key} className="flex items-center gap-3" title={`${t[stage.key]}: ${stage.count}`}><span className="w-28 shrink-0 text-right text-[10px] text-slate-400">{t[stage.key]}</span><div className="h-9 flex-1 rounded-r-lg bg-slate-950/70"><div className="flex h-full items-center justify-between rounded-r-lg px-3 text-[10px] font-semibold text-white transition-all duration-500" style={{ width: `${stage.width}%`, minWidth: '78px', backgroundColor: colors[index] }}><span>{stage.count}</span>{index < funnelStages.length - 1 && <span className="hidden text-white/70 sm:inline">↓</span>}</div></div></div>)}</div>
+        <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-3"><span className="text-[10px] text-slate-400">{t.more}</span><span className="text-xs font-semibold text-emerald-300">{t.less}</span></div>
+        <p className="mt-4 text-[10px] text-slate-500">{t.illustrative}</p>
+      </article>
+    </div>
+  </section>;
 };

@@ -2,19 +2,19 @@ import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { AiBusinessImpactDashboard } from './AiBusinessImpactDashboard';
 import { AiEnterpriseServices } from './AiEnterpriseServices';
+import { AiPlatformDemonstration } from './AiPlatformDemonstration';
+import { AiTelegramStoreShowcase } from './AiTelegramStoreShowcase';
+import { AiAutomationVideo } from './AiAutomationVideo';
 import {
-  Bot,
   MessageSquare,
   Instagram,
   Send,
   Cpu,
   Clock,
   ShieldCheck,
-  TrendingUp,
   ArrowRight,
   Database,
   UserCheck,
-  Sparkles,
 } from 'lucide-react';
 
 interface AiSolutionsSectionProps {
@@ -22,72 +22,35 @@ interface AiSolutionsSectionProps {
 }
 
 export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNavigate }) => {
-  const { language, t } = useLanguage();
+  const { language } = useLanguage();
   const [activeTab, setActiveTab] = useState<'instagram' | 'telegram' | 'web' | 'knowledge'>('instagram');
 
   const solutions = {
     instagram: {
-      title: 'Instagram Direct AI Sales Agent',
-      desc: language === 'ru'
-        ? 'Официальная интеграция с Meta Graph API. Автоматический ответ клиентам за 3 секунды, проверка цен и остатков в базе данных, сбор заявок и перевод на человека.'
-        : language === 'en'
-        ? 'Official Meta Graph API integration. Autonomous sub-3s response to incoming inquiries, real-time catalog price checks, order drafting, and seamless staff handover.'
-        : "Meta Graph API orqali rasmiy integratsiya. 3 soniya ichida mijozlarga javob berish, narx va ombor qoldig'ini tekshirish, buyurtma olish va xodimga yo'naltirish.",
-      features: [
-        'Official Meta Messenger API compliance',
-        'Direct product catalog price retrieval',
-        '24/7 autonomous order taking',
-        'Instant human employee handover',
-      ],
-      badge: 'Flagship Solution',
+      title: 'Instagram Sales Agent',
+      desc: language === 'ru' ? 'Планируемая автоматизация Instagram Direct: ответы на сообщения, поиск товаров и сбор обращений после настройки и проверки доступа Meta.' : language === 'en' ? 'Planned Instagram Direct automation for replies, product discovery, and inquiry capture, subject to Meta access and implementation validation.' : 'Instagram Direct xabarlariga javob berish, mahsulotlarni topish va murojaatlarni yig‘ish rejalashtirilgan; Meta ruxsati va tekshiruv talab etiladi.',
+      features: language === 'ru' ? ['Сценарии ответов на Direct в разработке', 'Подбор по утверждённому каталогу', 'Сбор обращений и передача сотруднику по согласованному сценарию'] : language === 'en' ? ['Direct-message reply workflows in development', 'Product discovery from an approved catalog', 'Inquiry capture and staff routing (scope dependent)'] : ['Direct xabarlarga javob berish ishlab chiqilmoqda', 'Tasdiqlangan katalogdan mahsulot qidirish', 'Kelishuv asosida murojaatni xodimga uzatish'],
+      badge: language === 'ru' ? 'В разработке' : language === 'en' ? 'In development' : 'Ishlab chiqilmoqda',
     },
     telegram: {
-      title: 'Telegram AI Business Bot',
-      desc: language === 'ru'
-        ? 'Интеллектуальный Telegram-бот для бизнеса: отправка каталога товаров с фото, расчет доставки по городам Узбекистана и интеграция с CRM-системами.'
-        : language === 'en'
-        ? 'High-conversion Telegram sales bot: interactive visual catalogs, automated courier rate calculations across Uzbekistan, and bi-directional CRM synchronization.'
-        : "Biznes uchun aqlli Telegram bot: rasmli katalog taqdim etish, viloyatlarga yetkazib berish narxini hisoblash va CRM bilan to'liq bog'lanish.",
-      features: [
-        'Web App & Inline interactive menus',
-        'Click, Payme, and Uzum integrations',
-        'Multi-tiered customer categorization',
-        'Direct CRM & ERP data flow',
-      ],
-      badge: 'Popular in UZ',
+      title: 'Telegram AI Bot',
+      desc: language === 'ru' ? 'Настраиваемый Telegram AI-бот: отвечает по бизнес-профилю и каталогу, может отправлять сохранённые фото товаров и собирать обращения на поддерживаемых языках.' : language === 'en' ? 'A configurable Telegram AI bot that uses business profile and catalog data, can share saved product photos, collect inquiries, and support multiple languages.' : 'Biznes profili va katalogidan foydalanadigan, saqlangan mahsulot rasmlarini yuborishi, murojaatlarni yig‘ishi va bir necha tilda ishlashi mumkin bo‘lgan Telegram AI bot.',
+      features: language === 'ru' ? ['Автоматические диалоги и ответы по каталогу', 'Фото товаров и кнопки действий при настройке', 'История диалогов и обращения в рабочем пространстве'] : language === 'en' ? ['Automated conversations and product catalog replies', 'Product photos and action buttons where configured', 'Conversation and inquiry management in the business workspace'] : ['Avtomatik suhbatlar va katalog javoblari', 'Sozlanganda mahsulot rasmlari va amallar tugmalari', 'Ish maydonida suhbatlar va murojaatlarni boshqarish'],
+      badge: language === 'ru' ? 'Доступно после настройки' : language === 'en' ? 'Available when configured' : 'Sozlanganda mavjud',
     },
     web: {
-      title: 'Website Conversational AI Widget',
-      desc: language === 'ru'
-        ? 'Умный виджет на сайте, консультирующий посетителей по услугам компании, квалифицирующий лиды и передающий контактные данные в отдел продаж.'
-        : language === 'en'
-        ? 'Sleek embedded web agent that qualifies incoming inbound traffic, navigates complex service offerings, and collects structured lead dossiers.'
-        : "Veb-saytingizga joylashtiriladigan aqlli chat-vidjet. Xizmatlar bo'yicha maslahat beradi va mijoz kontaktlarini savdo bo'limiga yuboradi.",
-      features: [
-        'Custom styled to match brand aesthetics',
-        'Live page context awareness',
-        'Automated lead qualification scoring',
-        'Zero-latency sub-1s vector search',
-      ],
-      badge: 'Conversion Booster',
+      title: 'Website AI Assistant',
+      desc: language === 'ru' ? 'Работающий на этом сайте AI-помощник рассказывает об услугах ZiyoTech и направляет запросы на консультацию через текущую форму связи.' : language === 'en' ? 'The AI assistant on this website answers questions about ZiyoTech services and routes consultation requests through the current contact experience.' : 'Ushbu saytdagi AI yordamchi ZiyoTech xizmatlari haqida javob beradi va konsultatsiya so‘rovlarini mavjud aloqa shakliga yo‘naltiradi.',
+      features: language === 'ru' ? ['Ответы об опубликованных услугах ZiyoTech', 'Диалог на основе Gemini', 'Запрос консультации через существующий контактный поток'] : language === 'en' ? ['Answers about listed ZiyoTech services', 'Gemini-powered conversational responses', 'Consultation requests through the existing contact flow'] : ['ZiyoTech xizmatlari haqida javoblar', 'Gemini asosidagi suhbat', 'Mavjud aloqa oqimi orqali konsultatsiya so‘rovi'],
+      badge: language === 'ru' ? 'Работает на этом сайте' : language === 'en' ? 'Available on this website' : 'Ushbu saytda mavjud',
     },
     knowledge: {
-      title: 'Verified Business Knowledge Base (RAG)',
-      desc: language === 'ru'
-        ? 'Система гарантирует: ИИ никогда не выдумывает цены, скидки или условия. Ответы формируются строго на основе загруженных прайс-листов и регламентов.'
-        : language === 'en'
-        ? 'Strict factual governance via verified RAG: the AI never hallucinates prices, inventory, or delivery policies, adhering solely to authenticated documents.'
-        : "Qat'iy tekshirilgan bilimlar bazasi (RAG). AI hech qachon narxlar yoki shartlarni to'qib chiqarmaydi, faqat tasdiqlangan hujjatlar asosida javob beradi.",
-      features: [
-        'Zero hallucination price protection',
-        'Instant document update synchronization',
-        'Support for PDF, Excel, and Word specs',
-        'Role-based permission governance',
-      ],
-      badge: 'Enterprise Security',
+      title: 'Knowledge Base (RAG)',
+      desc: language === 'ru' ? 'Профиль бизнеса и инструменты для работы с документами помогают предоставить контекст. Полнота поиска зависит от источников и настроек конкретного процесса.' : language === 'en' ? 'Business profile and document tools can provide context. Retrieval coverage depends on the sources and integrations enabled for each workflow.' : 'Biznes profili va hujjatlar vositalari kontekst beradi. Qidiruv qamrovi har bir jarayonda mavjud manba va sozlamalarga bog‘liq.',
+      features: language === 'ru' ? ['Настройка сведений о бизнесе и FAQ', 'Управление документами в рабочем пространстве', 'Ответ зависит от доступных настроенных источников'] : language === 'en' ? ['Business information and FAQ configuration', 'Knowledge document management in the workspace', 'Responses depend on available, configured source data'] : ['Biznes ma’lumoti va FAQ sozlamalari', 'Ish maydonida bilim hujjatlarini boshqarish', 'Javoblar sozlangan manbalarga bog‘liq'],
+      badge: language === 'ru' ? 'Зависит от настроек' : language === 'en' ? 'Configuration dependent' : 'Sozlamaga bog‘liq',
     },
   };
-
   const current = solutions[activeTab];
 
   const workflow = {
@@ -113,93 +76,6 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
     ],
   }[activeTab];
 
-  const launchPriority = [
-    {
-      name: language === 'ru' ? 'AI Sales Agent' : language === 'en' ? 'AI Sales Agent' : 'AI Savdo Agenti',
-      detail:
-        language === 'ru'
-          ? 'Лиды, чат-конверсии и квалификация входящих запросов.'
-          : language === 'en'
-          ? 'Leads, chat conversion, and qualification for retail and service businesses.'
-          : 'Leadlar, chat konversiyasi va kiruvchi murojaatlarni saralash.',
-    },
-    {
-      name: language === 'ru' ? 'AI Customer Support' : language === 'en' ? 'AI Customer Support' : 'AI Mijoz Yordam',
-      detail:
-        language === 'ru'
-          ? 'Поддержка 24/7, ответы на FAQ и распределение задач.'
-          : language === 'en'
-          ? 'Round-the-clock support, FAQ automation, and escalation routing.'
-          : '24/7 yordam, FAQ avtomatlashtirish va murojaatlarni yo‘naltirish.',
-    },
-    {
-      name: language === 'ru' ? 'AI Booking Assistant' : language === 'en' ? 'AI Booking Assistant' : 'AI Bron Assistanti',
-      detail:
-        language === 'ru'
-          ? 'Запись клиентов, напоминания и сокращение потерь клиентов.'
-          : language === 'en'
-          ? 'Appointments, reminders, and fewer missed visits for clinics and service businesses.'
-          : 'Uchrashuvlarni bron qilish, eslatmalar va qoldirilgan tashriflarni kamaytirish.',
-    },
-  ];
-
-  const industrySolutions = [
-    {
-      title: language === 'ru' ? 'Retail & E-commerce' : language === 'en' ? 'Retail & E-commerce' : 'Chakana savdo & E-commerce',
-      points:
-        language === 'ru'
-          ? ['Instagram/Telegram sales agents', 'Stock checks', 'Product recommendations', 'Order tracking']
-          : language === 'en'
-          ? ['Instagram and Telegram sales agents', 'Stock checking', 'Product recommendations', 'Abandoned cart follow-up']
-          : ['Instagram/Telegram savdo agenti', 'Ombor tekshiruvi', 'Mahsulot tavsiyasi', 'Buyurtma kuzatuvi'],
-    },
-    {
-      title: language === 'ru' ? 'Clinics & Dental Centers' : language === 'en' ? 'Clinics & Dental Centers' : 'Klinikalar & Tish shifoxonalari',
-      points:
-        language === 'ru'
-          ? ['Appointment booking', 'Reminders', 'Patient FAQs', 'Reception support']
-          : language === 'en'
-          ? ['Appointment booking', 'Reminders', 'Service FAQs', 'Receptionist support']
-          : ['Uchrashuv bronlash', 'Eslatmalar', 'FAQ', 'Rezeptionist yordami'],
-    },
-    {
-      title: language === 'ru' ? 'Real Estate' : language === 'en' ? 'Real Estate' : 'Ko‘chmas mulk',
-      points:
-        language === 'ru'
-          ? ['Lead qualification', 'Property matching', 'Viewing scheduling', 'CRM follow-up']
-          : language === 'en'
-          ? ['Lead qualification', 'Property matching', 'Viewing scheduling', 'CRM follow-up']
-          : ['Lead saralash', 'Uyni moslashtirish', 'Tanishuv bronlash', 'CRM eslatmalar'],
-    },
-    {
-      title: language === 'ru' ? 'Manufacturing' : language === 'en' ? 'Manufacturing' : 'Ishlab chiqarish',
-      points:
-        language === 'ru'
-          ? ['Supplier communication', 'Inventory alerts', 'Document extraction', 'Procurement workflows']
-          : language === 'en'
-          ? ['Supplier communication', 'Inventory alerts', 'Document extraction', 'Procurement workflows']
-          : ['Yetkazib beruvchilar bilan aloqa', 'Ombor ogohlantirishlari', 'Hujjatlarni qayta ishlash', 'Sotib olish jarayoni'],
-    },
-    {
-      title: language === 'ru' ? 'Education' : language === 'en' ? 'Education' : 'Ta’lim',
-      points:
-        language === 'ru'
-          ? ['Admissions support', 'Course guidance', 'Student FAQs', 'Enrollment workflows']
-          : language === 'en'
-          ? ['Admissions support', 'Course guidance', 'Student FAQs', 'Enrollment workflows']
-          : ['Qabul yordami', 'Kurs tavsiyasi', 'Talabalar FAQ', 'Yozuv jarayonlari'],
-    },
-    {
-      title: language === 'ru' ? 'Hospitality' : language === 'en' ? 'Hospitality' : 'Mehmonxona & xizmat',
-      points:
-        language === 'ru'
-          ? ['Reservation inquiries', 'Guest FAQs', 'Multilingual support', 'Feedback collection']
-          : language === 'en'
-          ? ['Reservation inquiries', 'Guest FAQs', 'Multilingual support', 'Feedback collection']
-          : ['Bron so‘rovlari', 'Mijoz FAQ', 'Ko‘p tilli yordam', 'Fikrlarni yig‘ish'],
-    },
-  ];
-
   return (
     <section id="ai-solutions" className="py-14 sm:py-20 lg:py-28 bg-[#040713] relative overflow-hidden">
       {/* Ambient background decoration */}
@@ -215,11 +91,7 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
             <span>{language === 'ru' ? 'Интеллектуальная автоматизация' : language === 'en' ? 'Intelligent Automation' : 'Aqlli Avtomatlashtirish'}</span>
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-            {language === 'ru'
-              ? 'AI, который работает на ваш бизнес'
-              : language === 'en'
-              ? 'AI & Automation'
-              : 'AI & Avtomatlashtirish'}
+            {language === 'ru' ? 'AI и автоматизация для вашего бизнеса' : language === 'en' ? 'AI & Automation' : 'AI & Avtomatlashtirish'}
           </h2>
           <p className="text-slate-300 text-base sm:text-lg leading-relaxed">
             {language === 'ru'
@@ -230,7 +102,7 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
           </p>
         </div>
 
-        <AiBusinessImpactDashboard language={language} />
+        <div className="mb-4"><h3 className="text-xl font-bold text-white">{language === 'en' ? 'AI-powered communication solutions' : language === 'ru' ? 'AI-решения для общения с клиентами' : 'AI asosidagi mijozlar bilan aloqa yechimlari'}</h3><p className="mt-1 text-xs text-slate-500">{language === 'en' ? 'Availability depends on each business configuration and connected channels.' : language === 'ru' ? 'Доступность зависит от настроек бизнеса и подключённых каналов.' : 'Mavjudlik biznes sozlamalari va ulangan kanallarga bog‘liq.'}</p></div>
 
         {/* Interactive Solution Explorer */}
         <div className="rounded-3xl bg-slate-900/80 border border-slate-800 p-6 sm:p-10 shadow-2xl">
@@ -330,7 +202,7 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
                 <span>Example data workflow</span>
                 <span className="text-cyan-400 font-semibold flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                  Illustrative flow
+                  Illustrative workflow
                 </span>
               </div>
 
@@ -376,67 +248,31 @@ export const AiSolutionsSection: React.FC<AiSolutionsSectionProps> = ({ onNaviga
               </div>
 
               <div className="text-[11px] text-slate-400 bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-center">
-                Strict rule: AI never invents prices or promises unconfirmed deliveries.
+                Business responses should use verified catalog and policy information.
               </div>
             </div>
           </div>
         </div>
+
+        <AiTelegramStoreShowcase language={language} />
+
+        <AiPlatformDemonstration language={language} part="admin" />
+        <AiPlatformDemonstration language={language} part="workflow" />
+
+        <AiBusinessImpactDashboard language={language} />
 
         <AiEnterpriseServices language={language} />
 
-        <div className="mt-16 grid gap-8 lg:grid-cols-[0.95fr_1.05fr]">
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
-            <div className="mb-6 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-300">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <h3 className="text-2xl font-bold text-white">
-                {language === 'ru' ? 'Что запускать первым' : language === 'en' ? 'Recommended launch priority' : 'Avval nima ishga tushirish kerak'}
-              </h3>
-            </div>
+        <AiPlatformDemonstration language={language} part="journey" />
 
-            <div className="space-y-4">
-              {launchPriority.map((item, index) => (
-                <div key={item.name} className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4">
-                  <div className="mb-2 flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-linear-to-r from-blue-600 to-cyan-500 text-xs font-black text-white">
-                      {index + 1}
-                    </div>
-                    <h4 className="text-base font-bold text-white">{item.name}</h4>
-                  </div>
-                  <p className="text-sm leading-relaxed text-slate-300">{item.detail}</p>
-                </div>
-              ))}
-            </div>
+        <section aria-labelledby="ai-video-title" className="mt-16 rounded-3xl border border-slate-800 bg-slate-900/70 p-5 sm:p-8 lg:p-10">
+          <div className="mx-auto mb-6 max-w-3xl text-center">
+            <span className="inline-flex items-center gap-2 rounded-full border border-indigo-800/60 bg-indigo-950/50 px-3 py-1 text-[10px] font-semibold uppercase tracking-[.15em] text-indigo-200"><Cpu className="h-3.5 w-3.5" />{language === 'en' ? 'Video showcase' : language === 'ru' ? 'Видео-презентация' : 'Video namoyishi'}</span>
+            <h3 id="ai-video-title" className="mt-3 text-2xl font-bold text-white sm:text-3xl">{language === 'en' ? 'See AI Automation in Action' : language === 'ru' ? 'Посмотрите AI-автоматизацию в действии' : 'AI avtomatlashtirishni amalda ko‘ring'}</h3>
+            <p className="mt-2 text-sm text-slate-400">{language === 'en' ? 'Discover how ZiyoTech transforms customer communication, product sales and everyday business operations through intelligent automation.' : language === 'ru' ? 'Узнайте, как ZiyoTech меняет общение с клиентами, продажи и повседневные бизнес-процессы с помощью интеллектуальной автоматизации.' : 'ZiyoTech mijozlar bilan muloqot, mahsulot savdosi va kundalik biznes jarayonlarini aqlli avtomatlashtirish orqali qanday yaxshilashini ko‘ring.'}</p>
           </div>
-
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
-            <div className="mb-6 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-300">
-                <Bot className="h-5 w-5" />
-              </div>
-              <h3 className="text-2xl font-bold text-white">
-                {language === 'ru' ? 'Отраслевые решения' : language === 'en' ? 'Industry-specific AI solutions' : 'Sanoatga oid AI yechimlar'}
-              </h3>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {industrySolutions.map((industry) => (
-                <div key={industry.title} className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4">
-                  <h4 className="mb-3 font-bold text-white">{industry.title}</h4>
-                  <ul className="space-y-2 text-sm text-slate-300">
-                    {industry.points.map((point) => (
-                      <li key={point} className="flex items-start gap-2">
-                        <span className="mt-1.5 h-2 w-2 rounded-full bg-cyan-400" />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+          <AiAutomationVideo language={language} />
+        </section>
 
         <div className="mt-16 rounded-3xl border border-cyan-500/25 bg-linear-to-r from-blue-600 via-indigo-600 to-cyan-500 p-7 text-white shadow-[0_25px_50px_rgba(59,130,246,0.35)] sm:p-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">

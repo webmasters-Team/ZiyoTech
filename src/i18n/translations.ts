@@ -162,7 +162,7 @@ export const translations = {
     nav: {
       home: 'Главная',
       services: 'Услуги',
-      aiSolutions: 'AI Решения',
+      aiSolutions: 'AI & Автоматизация',
       products: 'Продукты',
       aboutUs: 'О компании',
       portfolio: 'Портфолио',

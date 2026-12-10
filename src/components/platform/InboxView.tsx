@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../../lib/api';
+import { adminFetch } from '../../lib/adminAuth';
 import { useLanguage } from '../../context/LanguageContext';
 import { AlertCircle, ArrowLeft, Bot, Check, CheckCheck, Clock3, MessageSquare, RefreshCw, Search, Send, UserRound, UserRoundCheck, X } from 'lucide-react';
 
@@ -19,12 +20,6 @@ const authHeaders = (json = true): HeadersInit => {
   const token = csrfCookie?.slice(csrfCookie.indexOf('=') + 1) || '';
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'X-CSRF-Token': decodeURIComponent(token) } : {}) };
 };
-const adminFetch = (url: string, options: RequestInit = {}) => fetch(url, {
-  ...options, credentials: 'include', headers: { ...authHeaders(), ...(options.headers || {}) },
-}).then((response) => {
-  if (response.status === 401) window.dispatchEvent(new Event('ziyotech-admin-session-expired'));
-  return response;
-});
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleString() : 'Time unavailable';
 const statusLabel = (c: Conversation) => c.status === 'human_takeover' ? 'Human handling' : c.status === 'needs_follow_up' ? 'Needs attention' : c.status === 'resolved' ? 'Resolved' : 'AI handling';
 const initials = (name?: string) => (name || 'Customer').split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('');

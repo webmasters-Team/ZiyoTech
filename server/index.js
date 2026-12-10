@@ -961,7 +961,7 @@ const telegramBot = createTelegramBot({
       await addLead({
         businessId: business.id,
         customerName: senderName,
-        channel,
+        channel: 'telegram',
         source: 'telegram',
         status: 'new',
         note: message,
@@ -2320,7 +2320,7 @@ app.get('/api/businesses/:businessId/products/:productId/videos/:fileName', requ
   const product = await getProduct(productId);
   if (!product || product.business_id !== businessId) return res.status(404).json({ error: 'Product video not found.' });
   try {
-    const video = await readBusinessProductVideo(businessId, productId, fileName);
+    const video = await readBusinessProductVideo(businessId, productId, videoFile.fileName);
     if (!video) return res.status(404).json({ error: 'Product video not found.' });
     res.set({ 'Content-Type': video.mimeType, 'Content-Length': String(video.bytes.length), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' });
     return res.send(video.bytes);
