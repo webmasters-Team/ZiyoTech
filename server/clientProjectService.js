@@ -1011,8 +1011,22 @@ export async function getAdminProject(projectId) {
 }
 
 export async function getAdminCompanyDashboard() {
-  const [companies, projects] = await Promise.all([listCompanies(), listAdminProjects()]);
-  const projectDetails = await Promise.all(projects.map((project) => getAdminProject(project.id)));
+  const withDashboardOperation = async (operation, load) => {
+    try { return await load(); }
+    catch (error) {
+      if (error && typeof error === 'object') {
+        try { Object.defineProperty(error, 'dashboardOperation', { value: operation, configurable: true }); }
+        catch { /* Preserve errors that cannot accept diagnostic metadata. */ }
+      }
+      throw error;
+    }
+  };
+  const [companies, projects] = await Promise.all([
+    withDashboardOperation('company_list', () => listCompanies()),
+    withDashboardOperation('project_list', () => listAdminProjects()),
+  ]);
+  const projectDetails = await Promise.all(projects.map((project) =>
+    withDashboardOperation('project_detail', () => getAdminProject(project.id))));
   return { companies, projects: projectDetails.filter(Boolean) };
 }
 

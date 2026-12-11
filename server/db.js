@@ -196,6 +196,7 @@ export async function initializeDatabase({ forceSqlite = false, sqlitePath, seed
       provider = 'sqlite';
       sqlite = new Database(filename);
       sqlite.pragma('journal_mode = WAL');
+      sqlite.pragma('foreign_keys = ON');
       sqlite.exec(SQLITE_SCHEMA);
       ensureSqliteColumns();
       if (seedDemoData) seedSqliteIfEmpty();

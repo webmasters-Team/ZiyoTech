@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { adminFetch } from '../lib/adminAuth';
 
 interface SalesAiOnboardingProps {
-  onContinue: (businessId?: string) => void;
+  onContinue: (businessId?: string, businessName?: string) => void;
 }
 
 export default function SalesAiOnboarding({ onContinue }: SalesAiOnboardingProps) {
   const [form, setForm] = useState({
-    name: 'Malditaia',
-    type: 'electronics',
+    name: '',
+    type: 'general',
     language: 'uz',
-    botEnabled: true,
+    botEnabled: false,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -21,9 +22,8 @@ export default function SalesAiOnboarding({ onContinue }: SalesAiOnboardingProps
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/businesses/onboard`, {
+      const response = await adminFetch(`${API_BASE_URL}/api/businesses/onboard`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
 
@@ -33,9 +33,10 @@ export default function SalesAiOnboarding({ onContinue }: SalesAiOnboardingProps
         return;
       }
 
-      onContinue(data.business?.id || 'demo-business');
+      if (!data.business?.id) throw new Error('The server did not return a saved business record.');
+      onContinue(data.business.id, data.business.name);
     } catch (submitError) {
-      setError('Unable to create the business account right now.');
+      setError(submitError instanceof Error ? submitError.message : 'Unable to create the business account right now.');
     } finally {
       setLoading(false);
     }

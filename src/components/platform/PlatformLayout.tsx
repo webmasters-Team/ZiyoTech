@@ -56,38 +56,37 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [canViewVisitorAnalytics, setCanViewVisitorAnalytics] = useState(false);
   const [canManageProjects, setCanManageProjects] = useState(false);
+  const [navigationReady, setNavigationReady] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${VISITOR_ANALYTICS_API_BASE}/api/visitor-analytics/access`, {
-      credentials: 'include',
-      signal: controller.signal,
-    }).then(async (response) => {
-      if (!response.ok) return { allowed: false };
-      return response.json() as Promise<{ allowed?: boolean }>;
-    }).then((result) => {
-      if (!controller.signal.aborted) setCanViewVisitorAnalytics(result.allowed === true);
-    }).catch(() => {
-      if (!controller.signal.aborted) setCanViewVisitorAnalytics(false);
+    const readPermission = async (url: string) => {
+      try {
+        const response = await fetch(url, { credentials: 'include', signal: controller.signal });
+        if (!response.ok) return false;
+        const result = await response.json() as { allowed?: boolean };
+        return result.allowed === true;
+      } catch {
+        return false;
+      }
+    };
+    void Promise.all([
+      readPermission(`${VISITOR_ANALYTICS_API_BASE}/api/visitor-analytics/access`),
+      PROJECT_MANAGEMENT_ENABLED
+        ? readPermission(`${API_BASE_URL}/api/admin/project-management/access`)
+        : Promise.resolve(false),
+    ]).then(([visitorAllowed, projectAllowed]) => {
+      if (controller.signal.aborted) return;
+      setCanViewVisitorAnalytics(visitorAllowed);
+      setCanManageProjects(projectAllowed);
+      // Resolve the first view before mounting the navigation or dashboard.
+      setActiveTab(visitorAllowed ? 'visitor-analytics' : 'overview');
+      setNavigationReady(true);
     });
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (!PROJECT_MANAGEMENT_ENABLED) return;
-    const controller = new AbortController();
-    fetch(`${API_BASE_URL}/api/admin/project-management/access`, { credentials: 'include', signal: controller.signal })
-      .then(async (response) => response.ok ? response.json() as Promise<{ allowed?: boolean }> : { allowed: false })
-      .then((result) => { if (!controller.signal.aborted) setCanManageProjects(result.allowed === true); })
-      .catch(() => { if (!controller.signal.aborted) setCanManageProjects(false); });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    if (canViewVisitorAnalytics) setActiveTab('visitor-analytics');
-  }, [canViewVisitorAnalytics]);
 
   const unreadMessagesCount = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
 
@@ -108,6 +107,12 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
     { id: 'team', label: t.platform.team, icon: Users },
     { id: 'settings', label: t.platform.settings, icon: Settings },
   ];
+
+  if (!navigationReady) {
+    return <main className="grid min-h-screen place-items-center bg-[#080C14] text-slate-300" role="status" aria-live="polite" aria-busy="true">
+      <p className="text-sm">{language === 'ru' ? 'Загрузка панели администратора…' : language === 'en' ? 'Loading admin workspace…' : 'Admin paneli yuklanmoqda…'}</p>
+    </main>;
+  }
 
   const renderActiveView = () => {
     switch (activeTab) {

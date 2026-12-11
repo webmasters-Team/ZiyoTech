@@ -1,42 +1,40 @@
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { adminFetch } from '../lib/adminAuth';
 
 interface SalesAiDashboardProps {
   businessId?: string;
 }
 
-const demoStats = [
-  { label: 'Active businesses', value: '12' },
-  { label: 'Leads today', value: '128' },
-  { label: 'Conversion rate', value: '18.4%' },
-  { label: 'Avg. response', value: '< 3s' },
-];
-
-export default function SalesAiDashboard({ businessId = 'demo-business' }: SalesAiDashboardProps) {
+export default function SalesAiDashboard({ businessId = '' }: SalesAiDashboardProps) {
   const [products, setProducts] = useState<Array<{ name: string; price: string; stock: string }>>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     const loadProducts = async () => {
+      if (!businessId) { setProducts([]); setLoading(false); setError(''); return; }
+      setLoading(true); setError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/catalog?businessId=${encodeURIComponent(businessId)}`);
-        const data = await response.json();
-        setProducts(
-          (data || []).slice(0, 4).map((product: any) => ({
+        const response = await adminFetch(`${API_BASE_URL}/api/catalog?businessId=${encodeURIComponent(businessId)}`);
+        if (!response.ok) throw new Error('The selected business catalog could not be loaded.');
+        const data = await response.json() as Array<{ name: string; price: number; currency: string; stock: number }>;
+        if (cancelled) return;
+        setProducts((Array.isArray(data) ? data : []).slice(0, 4).map((product) => ({
             name: product.name,
             price: `${Number(product.price || 0).toLocaleString()} ${product.currency || 'UZS'}`,
             stock: String(product.stock || 0),
-          }))
-        );
-      } catch (error) {
-        setProducts([
-          { name: 'Samsung Galaxy A35', price: '3,300,000 UZS', stock: '12' },
-          { name: 'Tecno Camon 30', price: '2,750,000 UZS', stock: '9' },
-          { name: 'Noise Buds X', price: '640,000 UZS', stock: '27' },
-        ]);
+          })));
+      } catch (loadError) {
+        if (!cancelled) { setProducts([]); setError(loadError instanceof Error ? loadError.message : 'The selected business catalog could not be loaded.'); }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     };
 
-    loadProducts();
+    void loadProducts();
+    return () => { cancelled = true; };
   }, [businessId]);
 
   return (
@@ -44,21 +42,15 @@ export default function SalesAiDashboard({ businessId = 'demo-business' }: Sales
       <div style={{ maxWidth: 1200, margin: '0 auto' }}>
         <h1 style={{ fontSize: 42, marginBottom: 8 }}>ZiyoTech Sales AI</h1>
         <p style={{ color: '#9bb8d3', fontSize: 18, marginBottom: 32 }}>
-          AI-powered sales assistant for {businessId}.
+          {businessId ? `AI-powered sales assistant for ${businessId}.` : 'Select a business from the company manager to view its saved catalog.'}
         </p>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 18, marginBottom: 32 }}>
-          {demoStats.map((stat) => (
-            <div key={stat.label} style={{ background: '#0d1a2b', border: '1px solid #1f3657', borderRadius: 16, padding: 20 }}>
-              <div style={{ color: '#7dd3fc', fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em' }}>{stat.label}</div>
-              <div style={{ fontSize: 30, fontWeight: 800, marginTop: 12 }}>{stat.value}</div>
-            </div>
-          ))}
-        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 24 }}>
           <div style={{ background: '#0a1628', border: '1px solid #1b2d45', borderRadius: 20, padding: 24 }}>
             <h2 style={{ marginTop: 0 }}>Live product catalog</h2>
+            {error && <p role="alert" style={{ color: '#fca5a5' }}>{error}</p>}
+            {loading && <p style={{ color: '#9bb8d3' }}>Loading saved products…</p>}
+            {!loading && !error && businessId && products.length === 0 && <p style={{ color: '#9bb8d3' }}>No products have been added to this business yet.</p>}
             <div style={{ display: 'grid', gap: 14 }}>
               {products.map((product) => (
                 <div key={product.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #183049', paddingBottom: 12 }}>

@@ -1744,7 +1744,7 @@ function AppContent() {
     }
   };
 
-  const [selectedBusinessId, setSelectedBusinessId] = useState<string>(() => getSelectedSalesBusiness()?.id || 'demo-business');
+  const [selectedBusinessId, setSelectedBusinessId] = useState<string>(() => getSelectedSalesBusiness()?.id || '');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
 
   useEffect(() => {
@@ -1759,7 +1759,7 @@ function AppContent() {
 
     if (!businessId) {
       localStorage.removeItem('ziyo-sales-business');
-      setSelectedBusinessId('demo-business');
+      setSelectedBusinessId('');
       return;
     }
 
@@ -2043,7 +2043,7 @@ function AppContent() {
       return <PlatformLayout onBackToSite={handleBackToSite} onLogout={handleAdminLogout} />;
     }
 
-    if (['sales-ai-admin', 'sales-ai-operations'].includes(currentPage) && !isAdminAuthenticated) {
+    if (['sales-ai', 'sales-ai-admin', 'sales-ai-operations', 'sales-ai-onboarding'].includes(currentPage) && !isAdminAuthenticated) {
       return <AdminLoginView onBackToSite={() => handleNavigate('home')} onLogin={() => setIsAdminAuthenticated(true)} />;
     }
 

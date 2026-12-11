@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../lib/api';
+import { adminFetch } from '../lib/adminAuth';
 
 
 interface SalesAiOperationsProps {
@@ -22,15 +23,16 @@ interface Conversation {
   lastMessage: string;
 }
 
-export default function SalesAiOperations({ businessId = 'demo-business' }: SalesAiOperationsProps) {
+export default function SalesAiOperations({ businessId = '' }: SalesAiOperationsProps) {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
 
   const loadData = async () => {
+    if (!businessId) { setLeads([]); setConversations([]); return; }
     try {
       const [leadsRes, conversationsRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/leads?businessId=${encodeURIComponent(businessId)}`, { credentials: 'include' }),
-        fetch(`${API_BASE_URL}/api/conversations?businessId=${encodeURIComponent(businessId)}`, { credentials: 'include' }),
+        adminFetch(`${API_BASE_URL}/api/businesses/${encodeURIComponent(businessId)}/leads`),
+        adminFetch(`${API_BASE_URL}/api/businesses/${encodeURIComponent(businessId)}/conversations`),
       ]);
 
       if (leadsRes.status === 401 || conversationsRes.status === 401) {
@@ -40,8 +42,8 @@ export default function SalesAiOperations({ businessId = 'demo-business' }: Sale
 
       const leadsData = await leadsRes.json();
       const conversationsData = await conversationsRes.json();
-      setLeads(leadsData);
-      setConversations(conversationsData);
+      setLeads(Array.isArray(leadsData) ? leadsData : []);
+      setConversations(Array.isArray(conversationsData.conversations) ? conversationsData.conversations : []);
     } catch (error) {
       console.error('Failed to load operations', error);
     }
@@ -55,7 +57,7 @@ export default function SalesAiOperations({ businessId = 'demo-business' }: Sale
     <div style={{ minHeight: '100vh', background: '#071522', color: '#ecf5ff', padding: 32 }}>
       <div style={{ maxWidth: 1200, margin: '0 auto' }}>
         <h1 style={{ fontSize: 40, marginBottom: 8 }}>Sales AI Operations</h1>
-        <p style={{ color: '#9bb5d2', marginBottom: 32 }}>Live leads and customer conversations for {businessId}.</p>
+        <p style={{ color: '#9bb5d2', marginBottom: 32 }}>{businessId ? `Saved leads and customer conversations for ${businessId}.` : 'Select a company in the AI Sales Agent workspace to view its records.'}</p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
           <div style={{ background: '#0d1c2d', border: '1px solid #1d3557', borderRadius: 18, padding: 20 }}>

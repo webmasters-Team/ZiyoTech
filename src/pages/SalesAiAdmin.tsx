@@ -30,16 +30,18 @@ const emptyProduct = {
   description: '',
 };
 
-export default function SalesAiAdmin({ businessId = 'demo-business' }: SalesAiAdminProps) {
+export default function SalesAiAdmin({ businessId = '' }: SalesAiAdminProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState(emptyProduct);
   const [loading, setLoading] = useState(false);
 
   const loadProducts = async () => {
+    if (!businessId) { setProducts([]); return; }
     try {
-      const res = await fetch(`${API_BASE_URL}/api/catalog?businessId=${encodeURIComponent(businessId)}`);
+      const res = await adminRequest(`${API_BASE_URL}/api/catalog?businessId=${encodeURIComponent(businessId)}`);
+      if (!res.ok) throw new Error('The selected business catalog could not be loaded.');
       const data = await res.json();
-      setProducts(data);
+      setProducts(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Failed to load products', error);
     }
@@ -51,6 +53,7 @@ export default function SalesAiAdmin({ businessId = 'demo-business' }: SalesAiAd
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!businessId) return;
     setLoading(true);
 
     try {
@@ -84,7 +87,7 @@ export default function SalesAiAdmin({ businessId = 'demo-business' }: SalesAiAd
     <div style={{ minHeight: '100vh', background: '#071522', color: '#e4ecf9', padding: 32 }}>
       <div style={{ maxWidth: 1200, margin: '0 auto' }}>
         <h1 style={{ fontSize: 40, marginBottom: 16 }}>Sales AI Admin</h1>
-        <p style={{ color: '#94a8c7', marginBottom: 32 }}>Manage product catalog, stock, pricing and customer offers for {businessId}.</p>
+        <p style={{ color: '#94a8c7', marginBottom: 32 }}>{businessId ? `Manage product catalog, stock, pricing and customer offers for ${businessId}.` : 'Select a company in the AI Sales Agent workspace before managing products.'}</p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 28 }}>
           <form onSubmit={handleSubmit} style={{ background: '#0b1b2b', border: '1px solid #1b3055', borderRadius: 18, padding: 24 }}>
