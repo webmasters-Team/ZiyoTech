@@ -7,10 +7,10 @@ import { parse as parseDotenv } from 'dotenv';
 import { assertNonProductionDatabaseTarget } from '../server/databaseTargetGuard.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const frontendPort = 3000;
+const frontendPort = 3001;
 const backendPort = 4001;
-const frontendOrigin = `http://localhost:${frontendPort}`;
-const backendOrigin = `http://localhost:${backendPort}`;
+const frontendOrigin = `http://127.0.0.1:${frontendPort}`;
+const backendOrigin = `http://127.0.0.1:${backendPort}`;
 const children = new Set();
 let stopping = false;
 let signalResolve;
@@ -56,7 +56,7 @@ async function canBind(port) {
 
 async function assertNoOldFrontendInstances() {
   const detectedPorts = [];
-  for (const port of [3001, 3002]) {
+  for (const port of [3000, 3002]) {
     const response = await fetchWithTimeout(`http://localhost:${port}/`);
     if (!response) continue;
     const html = await response.text().catch(() => '');
@@ -78,7 +78,7 @@ async function inspectExistingBackend() {
       const allowedOrigin = session?.headers.get('access-control-allow-origin');
       const json = session?.headers.get('content-type')?.includes('application/json');
       if (!session || allowedOrigin !== frontendOrigin || !json || ![200, 401].includes(session.status)) {
-        throw new Error('A ZiyoTech API responds on localhost:4001, but its localhost:3000 credentialed auth/CORS check failed. Resolve that backend before starting the frontend.');
+        throw new Error(`A ZiyoTech API responds on localhost:4001, but its 127.0.0.1:${frontendPort} credentialed auth/CORS check failed. Resolve that backend before starting the frontend.`);
       }
       throw new Error('A healthy ZiyoTech API already responds on localhost:4001. Close it from its owning terminal so this command can start and manage the current backend; this script will not reuse or terminate an unidentified process.');
     }
@@ -106,7 +106,7 @@ function startBackend() {
   return startChild('Backend', process.execPath, [path.join(projectRoot, 'server', 'index.js')], {
     ...process.env,
     NODE_ENV: 'development',
-    HOST: 'localhost',
+    HOST: '127.0.0.1',
     PORT: String(backendPort),
   });
 }
@@ -152,16 +152,15 @@ try {
   assertDevelopmentDatabaseTarget();
   await assertNoOldFrontendInstances();
   if (!(await canBind(frontendPort))) {
-    throw new Error('Port 3000 is occupied. Stop the application using localhost:3000, then run npm run dev again. No fallback port will be used.');
+    throw new Error(`Port ${frontendPort} is occupied. Stop the application using localhost:${frontendPort}, then run npm run dev again. No fallback port will be used.`);
   }
 
   const backendChild = await inspectExistingBackend();
-  await waitForBackend(backendChild);
 
   console.log('Starting the Vite frontend in strict-port mode…');
   const viteChild = startChild('Frontend', process.execPath, [
     path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
-    '--host', 'localhost', '--port', String(frontendPort), '--strictPort',
+    '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort',
   ], { ...process.env, NODE_ENV: 'development' });
 
   const frontendReadyDeadline = Date.now() + 20_000;
@@ -175,12 +174,16 @@ try {
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  if (!frontendReady) throw new Error('The frontend did not become available on localhost:3000.');
+  if (!frontendReady) throw new Error(`The frontend did not become available on localhost:${frontendPort}.`);
 
   console.log(`Frontend ready: ${frontendOrigin}`);
   console.log(`Admin panel:    ${frontendOrigin}/admin`);
-  console.log(`Backend API:    ${backendOrigin}`);
+  console.log(`Backend API:    ${backendOrigin} (starting independently)`);
   console.log('Press Ctrl+C to stop the processes started by this command.');
+
+  void waitForBackend(backendChild).catch((error) => {
+    console.error(`Backend health check failed: ${error.message}`);
+  });
 
   const winner = await Promise.race([
     receivedSignal.then((signal) => ({ type: 'signal', signal })),

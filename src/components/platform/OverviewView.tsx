@@ -153,7 +153,12 @@ export const OverviewView: React.FC<{ onNavigateTab: (tab: string) => void }> = 
     if (running.current) return;
     running.current = true; setRefreshing(true);
     try {
-      const businesses = await request<Business[]>('/api/businesses', signal);
+      const [businessesResult, projectsResult] = await Promise.allSettled([
+        request<Business[]>('/api/businesses', signal),
+        request<{ projects?: Project[] }>('/api/admin/client-projects', signal),
+      ]);
+      if (businessesResult.status === 'rejected') throw businessesResult.reason;
+      const businesses = businessesResult.value;
       const settled = await Promise.all(businesses.map(async (business) => {
         const [conversations, leads, products] = await Promise.allSettled([
           request<{ conversations: Conversation[] }>(`/api/businesses/${encodeURIComponent(business.id)}/conversations`, signal),
@@ -162,7 +167,6 @@ export const OverviewView: React.FC<{ onNavigateTab: (tab: string) => void }> = 
         ]);
         return { business, conversations, leads, products };
       }));
-      const projectsResult = await Promise.allSettled([request<{ projects?: Project[] }>('/api/admin/client-projects', signal)]);
       const allConversations: Conversation[] = []; const allLeads: Lead[] = []; const allProducts: Product[] = []; const errors: string[] = [];
       for (const result of settled) {
         if (result.conversations.status === 'fulfilled') allConversations.push(...(result.conversations.value.conversations || [])); else errors.push(`Conversations · ${result.business.name}`);
@@ -170,7 +174,7 @@ export const OverviewView: React.FC<{ onNavigateTab: (tab: string) => void }> = 
         if (result.products.status === 'fulfilled') allProducts.push(...result.products.value); else errors.push(`Products · ${result.business.name}`);
       }
       let projects: Project[] = [];
-      if (projectsResult[0].status === 'fulfilled') projects = projectsResult[0].value.projects || [];
+      if (projectsResult.status === 'fulfilled') projects = projectsResult.value.projects || [];
       else errors.push('Project Management');
       if (signal.aborted) return;
       setData({ businesses, conversations: allConversations, leads: allLeads, products: allProducts, projects, sourceErrors: errors, refreshedAt: Date.now(), baseError: '' });

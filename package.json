@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "start:backend": "node server/index.js",
-    "test": "node --test tests/*.test.js server/tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js server/tests/*.test.js",
     "db:backup:sqlite": "node server/backup-sqlite.cjs",
     "db:check:postgres": "node server/check-postgres.mjs",
     "test:postgres:project-management": "node server/run-postgres-project-management-check.mjs",

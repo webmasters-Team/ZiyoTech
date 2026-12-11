@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { API_BASE_URL } from './lib/api';
 import { clearAdminAuth, refreshUserCsrfToken } from './lib/adminAuth';
 import { createPortal } from 'react-dom';
@@ -11,28 +11,36 @@ import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlatformProvider } from './context/PlatformContext';
 import { Header } from './components/public/Header';
 import { Footer } from './components/public/Footer';
-import { PublicHome } from './pages/PublicHome';
-import { ProductSalesAgentPage } from './pages/ProductSalesAgentPage';
-import { ServiceDetailPage } from './pages/ServiceDetailPage';
-import { PlatformLayout } from './components/platform/PlatformLayout';
+const PublicHome = lazy(() => import('./pages/PublicHome').then(({ PublicHome }) => ({ default: PublicHome })));
+const ProductSalesAgentPage = lazy(() => import('./pages/ProductSalesAgentPage').then(({ ProductSalesAgentPage }) => ({ default: ProductSalesAgentPage })));
+const ServiceDetailPage = lazy(() => import('./pages/ServiceDetailPage').then(({ ServiceDetailPage }) => ({ default: ServiceDetailPage })));
+const PlatformLayout = lazy(() => import('./components/platform/PlatformLayout').then(({ PlatformLayout }) => ({ default: PlatformLayout })));
 import { VisitorAnalyticsTracker } from './components/public/VisitorAnalyticsTracker';
-import { ServicesSection } from './components/public/ServicesSection';
-import { AiSolutionsSection } from './components/public/AiSolutionsSection';
-import { AboutSection } from './components/public/AboutSection';
-import { PortfolioSection } from './components/public/PortfolioSection';
-import { ContactSection } from './components/public/ContactSection';
+const ServicesSection = lazy(() => import('./components/public/ServicesSection').then(({ ServicesSection }) => ({ default: ServicesSection })));
+const AiSolutionsSection = lazy(() => import('./components/public/AiSolutionsSection').then(({ AiSolutionsSection }) => ({ default: AiSolutionsSection })));
+const AboutSection = lazy(() => import('./components/public/AboutSection').then(({ AboutSection }) => ({ default: AboutSection })));
+const PortfolioSection = lazy(() => import('./components/public/PortfolioSection').then(({ PortfolioSection }) => ({ default: PortfolioSection })));
+const ContactSection = lazy(() => import('./components/public/ContactSection').then(({ ContactSection }) => ({ default: ContactSection })));
 import { demoCaseStudies } from './data/servicesData';
 import { getAssistantNavigationAcknowledgment, resolveAssistantDestination, type AssistantDestination } from './lib/assistantNavigation';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AudioLines, Mic, MicOff, Paperclip, Send, Sparkles, X, Square } from 'lucide-react';
-import { AdminLoginView } from './components/platform/AdminLoginView';
-import SalesAiDashboard from './pages/SalesAiDashboard';
-import SalesAiAdmin from './pages/SalesAiAdmin';
-import SalesAiOperations from './pages/SalesAiOperations';
-import SalesAiLogin from './pages/SalesAiLogin';
-import SalesAiOnboarding from './pages/SalesAiOnboarding';
-import UserAccountPage from './pages/UserAccountPage';
-import { PrivacyPolicyPage, TermsOfServicePage } from './pages/LegalPages';
+const AdminLoginView = lazy(() => import('./components/platform/AdminLoginView').then(({ AdminLoginView }) => ({ default: AdminLoginView })));
+const SalesAiDashboard = lazy(() => import('./pages/SalesAiDashboard'));
+const SalesAiAdmin = lazy(() => import('./pages/SalesAiAdmin'));
+const SalesAiOperations = lazy(() => import('./pages/SalesAiOperations'));
+const SalesAiLogin = lazy(() => import('./pages/SalesAiLogin'));
+const SalesAiOnboarding = lazy(() => import('./pages/SalesAiOnboarding'));
+const UserAccountPage = lazy(() => import('./pages/UserAccountPage'));
+const PrivacyPolicyPage = lazy(() => import('./pages/LegalPages').then(({ PrivacyPolicyPage }) => ({ default: PrivacyPolicyPage })));
+const TermsOfServicePage = lazy(() => import('./pages/LegalPages').then(({ TermsOfServicePage }) => ({ default: TermsOfServicePage })));
+
+function RouteLoadingFallback() {
+  return <div className="grid min-h-[50vh] place-items-center bg-[#080C14]" role="status" aria-live="polite" aria-busy="true">
+    <span className="sr-only">Loading page</span>
+    <span className="h-1 w-20 overflow-hidden rounded-full bg-slate-800"><span className="block h-full w-1/2 animate-pulse rounded-full bg-cyan-400" /></span>
+  </div>;
+}
 
 type AppLanguage = 'uz' | 'ru' | 'en';
 type AssistantMessageRole = 'assistant' | 'user';
@@ -2090,7 +2098,9 @@ function AppContent() {
       )}
 
       <main className={`min-h-screen bg-[#080C14] text-slate-100 ${['platform', 'admin-login'].includes(currentPage) ? '' : 'pt-20 sm:pt-24'}`}>
-        {renderContent()}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {renderContent()}
+        </Suspense>
       </main>
 
       {!['platform', 'admin-login'].includes(currentPage) && <Footer onNavigate={handleNavigate} />}

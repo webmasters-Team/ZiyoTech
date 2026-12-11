@@ -1,19 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../lib/api';
 import { usePlatform } from '../../context/PlatformContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { OverviewView } from './OverviewView';
-import { InboxView } from './InboxView';
-import { ProductsView } from './ProductsView';
-import { OrdersView } from './OrdersView';
-import { CustomersView } from './CustomersView';
-import { AiConfigView } from './AiConfigView';
-import { KnowledgeBaseView } from './KnowledgeBaseView';
-import { AnalyticsView } from './AnalyticsView';
-import { VisitorAnalyticsView } from './VisitorAnalyticsView';
-import { InstagramAccountsView } from './InstagramAccountsView';
-import { TeamView } from './TeamView';
-import { SettingsView } from './SettingsView';
+const OverviewView = lazy(() => import('./OverviewView').then(({ OverviewView }) => ({ default: OverviewView })));
+const InboxView = lazy(() => import('./InboxView').then(({ InboxView }) => ({ default: InboxView })));
+const ProductsView = lazy(() => import('./ProductsView').then(({ ProductsView }) => ({ default: ProductsView })));
+const OrdersView = lazy(() => import('./OrdersView').then(({ OrdersView }) => ({ default: OrdersView })));
+const CustomersView = lazy(() => import('./CustomersView').then(({ CustomersView }) => ({ default: CustomersView })));
+const AiConfigView = lazy(() => import('./AiConfigView').then(({ AiConfigView }) => ({ default: AiConfigView })));
+const KnowledgeBaseView = lazy(() => import('./KnowledgeBaseView').then(({ KnowledgeBaseView }) => ({ default: KnowledgeBaseView })));
+const AnalyticsView = lazy(() => import('./AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })));
+const VisitorAnalyticsView = lazy(() => import('./VisitorAnalyticsView').then(({ VisitorAnalyticsView }) => ({ default: VisitorAnalyticsView })));
+const InstagramAccountsView = lazy(() => import('./InstagramAccountsView').then(({ InstagramAccountsView }) => ({ default: InstagramAccountsView })));
+const TeamView = lazy(() => import('./TeamView').then(({ TeamView }) => ({ default: TeamView })));
+const SettingsView = lazy(() => import('./SettingsView').then(({ SettingsView }) => ({ default: SettingsView })));
 import { BrandLogo } from '../common/BrandLogo';
 import {
   LayoutDashboard,
@@ -36,9 +36,9 @@ import {
   Radio,
   BriefcaseBusiness,
 } from 'lucide-react';
-import { ProjectRequestsView } from './ProjectRequestsView';
-import { AiSalesAgentDashboard } from './AiSalesAgentDashboard';
-import { ProjectManagementHub } from './ProjectManagementHub';
+const ProjectRequestsView = lazy(() => import('./ProjectRequestsView').then(({ ProjectRequestsView }) => ({ default: ProjectRequestsView })));
+const AiSalesAgentDashboard = lazy(() => import('./AiSalesAgentDashboard').then(({ AiSalesAgentDashboard }) => ({ default: AiSalesAgentDashboard })));
+const ProjectManagementHub = lazy(() => import('./ProjectManagementHub').then(({ ProjectManagementHub }) => ({ default: ProjectManagementHub })));
 
 const VISITOR_ANALYTICS_API_BASE = API_BASE_URL;
 const PROJECT_MANAGEMENT_ENABLED = import.meta.env.VITE_PROJECT_MANAGEMENT_ENABLED === 'true';
@@ -287,7 +287,9 @@ export const PlatformLayout: React.FC<PlatformLayoutProps> = ({ onBackToSite, on
         )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          {renderActiveView()}
+          <Suspense fallback={<div className="grid min-h-64 place-items-center" role="status" aria-live="polite" aria-busy="true"><span className="h-1 w-16 animate-pulse rounded-full bg-cyan-400" /><span className="sr-only">Loading workspace section</span></div>}>
+            {renderActiveView()}
+          </Suspense>
         </main>
       </div>
     </div>

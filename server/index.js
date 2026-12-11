@@ -2500,20 +2500,19 @@ app.delete('/api/businesses/:businessId/products/:productId', requireAdminAuth, 
 
 
 async function startServer() {
+  const startupStartedAt = performance.now();
   await initializeDatabase();
-  try {
-    await businessTelegramManager.restoreActiveConnections(getBusinessById);
-  } catch (error) {
-    if (!isMissingTelegramMigration(error)) console.warn('A saved Telegram business connection could not be restored. Check the Telegram server configuration.');
-  }
-  if (process.env.NODE_ENV === 'production' || process.env.ZIYOTECH_SKIP_ANALYTICS_MAINTENANCE !== '1') {
-    await cleanupAnalyticsData();
-    await expireInactiveAnalyticsSessions();
-    setInterval(() => { void cleanupAnalyticsData().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
-    setInterval(() => { void expireInactiveAnalyticsSessions().catch(() => {}); }, 60 * 1000).unref();
-  }
+  const databaseReadyAt = performance.now();
   app.listen(PORT, HOST, () => {
-    console.log(`ZiyoTech Sales AI backend running on port ${PORT} (postgres)`);
+    console.log(`ZiyoTech Sales AI backend running on port ${PORT} (postgres; startup ${Math.round(performance.now() - startupStartedAt)}ms, database initialization ${Math.round(databaseReadyAt - startupStartedAt)}ms)`);
+    void businessTelegramManager.restoreActiveConnections(getBusinessById).catch((error) => {
+      if (!isMissingTelegramMigration(error)) console.warn('A saved Telegram business connection could not be restored. Check the Telegram server configuration.');
+    });
+    if (process.env.NODE_ENV === 'production' || process.env.ZIYOTECH_SKIP_ANALYTICS_MAINTENANCE !== '1') {
+      setInterval(() => { void cleanupAnalyticsData().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
+      setInterval(() => { void expireInactiveAnalyticsSessions().catch(() => {}); }, 60 * 1000).unref();
+      void Promise.allSettled([cleanupAnalyticsData(), expireInactiveAnalyticsSessions()]);
+    }
   });
 }
 
