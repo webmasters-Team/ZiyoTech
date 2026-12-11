@@ -28,7 +28,7 @@ type TabKey = 'businesses' | 'overview' | 'conversations' | 'products' | 'leads'
 
 type BusinessItem = {
   id: string; name: string; type?: string; status?: 'active' | 'inactive'; language?: string; bot_enabled?: number | boolean;
-  created_at?: string; products_count?: number; conversations_count?: number; leads_count?: number; orders_requests_count?: number;
+  created_at?: string; logo_url?: string | null; products_count?: number; conversations_count?: number; leads_count?: number; orders_requests_count?: number;
 };
 
 type BusinessMetrics = {
@@ -181,11 +181,12 @@ type BusinessForm = {
   humanHandoff: string;
   botEnabled: boolean;
   status: 'active' | 'inactive';
+  businessProfile: BusinessProfileSettings;
 };
 
 const emptyBusinessForm = (): BusinessForm => ({
   name: '', category: '', language: 'uz', description: '', businessHours: '', supportedLanguages: ['uz', 'ru', 'en'],
-  assistantName: 'ZiyoTech Sales Agent', welcomeMessage: '', salesInstructions: '', humanHandoff: '', botEnabled: false, status: 'active',
+  assistantName: 'ZiyoTech Sales Agent', welcomeMessage: '', salesInstructions: '', humanHandoff: '', botEnabled: false, status: 'active', businessProfile: emptyBusinessProfile(),
 });
 
 
@@ -316,12 +317,15 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
   const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
   const [selectedBusiness, setSelectedBusiness] = useState<BusinessItem | null>(null);
   const [businessSearch, setBusinessSearch] = useState('');
-  const [businessFilter, setBusinessFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [businessFilter, setBusinessFilter] = useState<'all' | 'active' | 'inactive'>('active');
   const [businessFormOpen, setBusinessFormOpen] = useState(false);
+  const [businessToDelete, setBusinessToDelete] = useState<BusinessItem | null>(null);
+  const [businessDeleting, setBusinessDeleting] = useState(false);
   const [editingBusinessId, setEditingBusinessId] = useState('');
   const [businessForm, setBusinessForm] = useState<BusinessForm>(emptyBusinessForm());
   const [businessFormOriginal, setBusinessFormOriginal] = useState(JSON.stringify(emptyBusinessForm()));
   const [businessFormReady, setBusinessFormReady] = useState(false);
+  const [profileSchemaAvailable, setProfileSchemaAvailable] = useState(false);
   const [loadedBusinessId, setLoadedBusinessId] = useState('');
   const [businessSaving, setBusinessSaving] = useState(false);
   const [metrics, setMetrics] = useState<BusinessMetrics>({
@@ -374,6 +378,7 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
   const [telegramNotice, setTelegramNotice] = useState('');
   const [telegramTestResult, setTelegramTestResult] = useState('');
   const refreshSequence = useRef(0);
+  const explicitWorkspaceBusinessId = useRef('');
   const settingsDirty = loadedBusinessId === businessId && Boolean(settingsOriginal.current)
     && JSON.stringify(settings) !== settingsOriginal.current;
 
@@ -413,7 +418,14 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
       if (requestSequence !== refreshSequence.current) return;
       if (!Array.isArray(businessRows)) throw new Error('The business list returned an unexpected response.');
       setBusinesses(businessRows);
-      const activeBusiness = businessRows.find((item) => item.id === preferredBusinessId) || businessRows[0] || null;
+      const preferredBusiness = businessRows.find((item) => item.id === preferredBusinessId);
+      const keepArchivedWorkspace = Boolean(preferredBusiness && explicitWorkspaceBusinessId.current === preferredBusiness.id);
+      const activeBusiness = preferredBusiness && (preferredBusiness.status !== 'inactive' || keepArchivedWorkspace)
+        ? preferredBusiness : businessRows.find((item) => item.status !== 'inactive') || businessRows[0] || null;
+      if (preferredBusiness?.status === 'inactive' && !keepArchivedWorkspace) {
+        setWorkspaceOpen(false);
+        setActiveTab('businesses');
+      }
       setSelectedBusiness(activeBusiness);
       if (!activeBusiness || activeBusiness.id !== businessId) {
         const nextId = activeBusiness?.id || '';
@@ -599,7 +611,9 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
     const query = businessSearch.trim().toLowerCase();
     return businesses.filter((business) => {
       const matchesQuery = `${business.name} ${business.type || ''}`.toLowerCase().includes(query);
-      return matchesQuery && (businessFilter === 'all' || business.status === businessFilter);
+      const matchesStatus = businessFilter === 'all'
+        || (businessFilter === 'active' ? business.status === 'active' : business.status !== 'active');
+      return matchesQuery && matchesStatus;
     });
   }, [businesses, businessSearch, businessFilter]);
 
@@ -614,19 +628,21 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
       salesInstructions: settings.salesInstructions, humanHandoff: settings.humanHandoff,
       botEnabled: Boolean(selectedBusiness.bot_enabled),
       status: selectedBusiness.status === 'inactive' ? 'inactive' : 'active',
+      businessProfile: settings.businessProfile || emptyBusinessProfile(),
     };
     setBusinessForm(nextForm);
     setBusinessFormOriginal(JSON.stringify(nextForm));
     setBusinessFormReady(true);
+    setProfileSchemaAvailable(settings.businessProfileAvailable);
   }, [businessFormOpen, editingBusinessId, businessId, loadedBusinessId, selectedBusiness, settings]);
 
   const confirmLeavingSettings = () => activeTab !== 'settings' || !settingsDirty
     || window.confirm('Discard unsaved business settings?');
 
   const selectBusiness = (id: string) => {
-    if (!confirmLeavingSettings()) return;
+    if (!confirmLeavingSettings()) return false;
     const business = businesses.find((item) => item.id === id);
-    if (!business) return;
+    if (!business) return false;
     if (id !== businessId) {
       setLoading(true);
       setLoadedBusinessId('');
@@ -639,7 +655,9 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
     setSelectedBusiness(business);
     localStorage.setItem('ziyo-sales-business', JSON.stringify({ id: business.id, name: business.name }));
     setBusinessId(business.id);
+    if (workspaceOpen) explicitWorkspaceBusinessId.current = business.id;
     setError('');
+    return true;
   };
 
   const beginBusinessRegistration = () => {
@@ -648,13 +666,20 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
     setBusinessForm(nextForm);
     setBusinessFormOriginal(JSON.stringify(nextForm));
     setBusinessFormReady(true);
+    setProfileSchemaAvailable(false);
     setBusinessFormOpen(true);
     setActiveTab('businesses');
     setWorkspaceOpen(false);
+    void adminFetch(`${API_BASE_URL}/api/businesses/profile-capabilities`).then(async (response) => {
+      if (!response.ok) return;
+      const capabilities = await response.json() as { extendedProfileAvailable?: boolean };
+      setProfileSchemaAvailable(capabilities.extendedProfileAvailable === true);
+    }).catch(() => setProfileSchemaAvailable(false));
   };
 
   const beginBusinessEdit = (business: BusinessItem) => {
-    selectBusiness(business.id);
+    if (!selectBusiness(business.id)) return;
+    setProfileSchemaAvailable(settings.businessProfileAvailable);
     setEditingBusinessId(business.id);
     setBusinessFormReady(false);
     setBusinessFormOpen(true);
@@ -672,15 +697,47 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
   };
 
   const openBusinessWorkspace = (business: BusinessItem) => {
-    selectBusiness(business.id);
+    if (!selectBusiness(business.id)) return;
+    explicitWorkspaceBusinessId.current = business.id;
     setWorkspaceOpen(true);
     setActiveTab('overview');
   };
 
   const backToBusinesses = () => {
     if (!confirmLeavingSettings()) return;
+    explicitWorkspaceBusinessId.current = '';
     setWorkspaceOpen(false);
     setActiveTab('businesses');
+  };
+
+  const deleteSelectedBusiness = async () => {
+    const business = businessToDelete;
+    if (!business || businessDeleting) return;
+    setBusinessDeleting(true);
+    setError('');
+    try {
+      const response = await adminFetch(`${API_BASE_URL}/api/businesses/${encodeURIComponent(business.id)}`, { method: 'DELETE' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.deleted !== true) throw new Error(`${payload.error || 'Business could not be deleted.'}${payload.code ? ` (${payload.code})` : ''}`);
+      setBusinesses((current) => current.filter((item) => item.id !== business.id));
+      if (business.id === businessId) {
+        explicitWorkspaceBusinessId.current = '';
+        setWorkspaceOpen(false);
+        setActiveTab('businesses');
+        setTelegramConnection(null);
+        localStorage.removeItem('ziyo-sales-business');
+        setBusinessId('');
+      }
+      setBusinessToDelete(null);
+      setNotify(payload.mediaCleanup === 'pending'
+        ? `${business.name} deleted. Product media cleanup is pending.`
+        : `${business.name} permanently deleted.`);
+      await refreshBusinessData(business.id === businessId ? '' : businessId);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Business could not be deleted.');
+    } finally {
+      setBusinessDeleting(false);
+    }
   };
 
   useEffect(() => {
@@ -703,6 +760,7 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
       supportedLanguages: businessForm.supportedLanguages, assistantName: businessForm.assistantName,
       welcomeMessage: businessForm.welcomeMessage, salesInstructions: businessForm.salesInstructions,
       humanHandoff: businessForm.humanHandoff, botEnabled: businessForm.botEnabled, status: businessForm.status,
+      ...(profileSchemaAvailable ? { businessProfile: businessForm.businessProfile } : {}),
     };
     try {
       const url = editingBusinessId ? `${API_BASE_URL}/api/businesses/${encodeURIComponent(editingBusinessId)}` : `${API_BASE_URL}/api/businesses`;
@@ -921,8 +979,8 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
           <div className="flex h-44 items-end gap-3">
             {trend.length > 0 ? trend.map((point) => (
               <div key={point.label} className="flex-1 flex flex-col items-center gap-2">
-                <div className="w-full rounded-t-xl bg-gradient-to-t from-cyan-500 to-blue-400" style={{ height: `${Math.max(18, (point.value / Math.max(...trend.map((t) => t.value), 1)) * 100)}%` }} />
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">{point.label}</span>
+                <div title={`${point.label}: ${point.value} conversations`} className="w-full rounded-t-xl bg-gradient-to-t from-cyan-500 to-blue-400" style={{ height: point.value === 0 ? '0%' : `${Math.max(4, (point.value / Math.max(...trend.map((t) => t.value), 1)) * 100)}%` }} />
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">{point.label} · {point.value}</span>
               </div>
             )) : (
               <div className="text-sm text-slate-400">No conversation trend data yet.</div>
@@ -1338,21 +1396,20 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
     const inputClass = 'mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none transition focus:border-cyan-600 focus:ring-2 focus:ring-cyan-900/60';
 
     return <section className="space-y-5">
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between md:px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <button onClick={backToBusinesses} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800"><ChevronRight className="h-4 w-4 rotate-180"/>Back to Businesses</button>
-          <div className="min-w-0"><div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-cyan-300"><Bot className="h-4 w-4"/>AI Sales Agent Workspace</div><h2 className="mt-1 truncate text-lg font-bold text-white sm:text-xl" title={selectedBusiness?.name}>{selectedBusiness?.name || 'Selected business'}</h2></div>
-        </div>
-        <label className="flex items-center gap-2 text-xs text-slate-400"><span className="whitespace-nowrap">Workspace</span><select value={businessId} onChange={(event) => selectBusiness(event.target.value)} disabled={!businesses.length} aria-label="Switch business workspace" className="min-w-40 max-w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
-          {businesses.length === 0 ? <option value="">No registered businesses</option> : businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}
-        </select></label>
+      <header className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div><div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-300">AI Sales Agent</div><h2 className="mt-1 text-lg font-bold text-white">Businesses</h2><p className="mt-1 text-xs text-slate-400">{activeCount} active · {inactiveCount} archived or inactive · Statistics come from saved records.</p></div>
+        <button type="button" onClick={beginBusinessRegistration} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-cyan-400"><Plus className="h-4 w-4"/>Add New Company</button>
+      </header>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <label className="relative min-w-0 flex-1"><span className="sr-only">Search businesses</span><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"/><input value={businessSearch} onChange={(event) => setBusinessSearch(event.target.value)} placeholder="Search businesses" className="w-full rounded-xl border border-slate-800 bg-slate-900/70 py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-cyan-700"/></label>
+        <label className="text-xs text-slate-400"><span className="sr-only">Filter businesses by status</span><select value={businessFilter} onChange={(event) => setBusinessFilter(event.target.value as typeof businessFilter)} aria-label="Filter businesses by status" className="w-full rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2.5 text-sm text-white sm:w-44"><option value="all">All businesses</option><option value="active">Active</option><option value="inactive">Archived / inactive</option></select></label>
       </div>
 
       {businesses.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 px-6 py-12 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-500"/><h4 className="mt-3 text-sm font-semibold text-white">No businesses yet</h4><p className="mt-1 text-xs text-slate-400">Add a business to create its independent AI Sales Agent workspace.</p><button onClick={beginBusinessRegistration} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950"><Plus className="h-4 w-4"/>Add New Business</button></div>
         : filteredBusinesses.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">No businesses match this search or status filter.</p>
           : <div className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredBusinesses.map((business) => <article key={business.id} className="flex h-full min-h-52 flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-sm shadow-black/10 transition hover:border-slate-700">
             <div className="flex items-start gap-3">
-              <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-cyan-900/70 bg-cyan-950/60 text-sm font-bold text-cyan-300">{business.name.trim().slice(0, 2).toUpperCase() || <Building2 className="h-5 w-5"/>}</div>
+              {business.logo_url ? <img src={business.logo_url} alt={`${business.name} logo`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-700 bg-slate-950 object-cover" loading="lazy"/> : <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-cyan-900/70 bg-cyan-950/60 text-sm font-bold text-cyan-300">{business.name.trim().slice(0, 2).toUpperCase() || <Building2 className="h-5 w-5"/>}</div>}
               <div className="min-w-0 flex-1"><h4 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5 text-white" title={business.name}>{business.name}</h4><p className="mt-1 truncate text-xs text-slate-400" title={business.type || 'Category not provided'}>{business.type || 'Category not provided'}</p></div>
               <span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium ${business.status === 'active' ? 'border-emerald-900 bg-emerald-950/60 text-emerald-300' : 'border-slate-700 bg-slate-950 text-slate-400'}`}>{business.status === 'active' ? 'Active' : 'Inactive'}</span>
             </div>
@@ -1361,11 +1418,26 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-2"><div className="text-[10px] text-slate-500">Conversations</div><div className="mt-1 text-sm font-semibold text-slate-200">{business.conversations_count ?? 0}</div></div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-2"><div className="text-[10px] text-slate-500">Leads</div><div className="mt-1 text-sm font-semibold text-slate-200">{business.leads_count ?? 0}</div></div>
             </div>
-            <div className="mt-auto flex gap-2 pt-5">
+            <div className="mt-auto flex flex-wrap gap-2 pt-5">
               <button onClick={() => openBusinessWorkspace(business)} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"><ChevronRight className="h-4 w-4"/>Open Workspace</button>
               <button onClick={() => beginBusinessEdit(business)} aria-label={`Edit ${business.name}`} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800"><Pencil className="h-3.5 w-3.5"/><span>Edit</span></button>
+              <button onClick={() => { setError(''); setBusinessToDelete(business); }} aria-label={`Delete ${business.name}`} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-900/70 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-950/50"><Trash2 className="h-3.5 w-3.5"/><span>Delete</span></button>
             </div>
           </article>)}</div>}
+
+      {businessToDelete && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (!businessDeleting && event.target === event.currentTarget) setBusinessToDelete(null); }} onKeyDown={(event) => { if (!businessDeleting && event.key === 'Escape') setBusinessToDelete(null); }}>
+        <section role="alertdialog" aria-modal="true" aria-labelledby="delete-business-title" aria-describedby="delete-business-description" className="w-full max-w-md rounded-2xl border border-rose-900/60 bg-slate-900 p-6 shadow-2xl shadow-black/50">
+          <div className="mx-auto grid h-11 w-11 place-items-center rounded-full border border-rose-900/70 bg-rose-950/50 text-rose-300"><Trash2 className="h-5 w-5"/></div>
+          <h3 id="delete-business-title" className="mt-4 text-center text-lg font-bold text-white">Delete business</h3>
+          <p id="delete-business-description" className="mt-3 text-center text-sm leading-6 text-slate-200">Are you sure you want to permanently delete {businessToDelete.name}?</p>
+          <p className="mt-3 rounded-xl border border-rose-900/50 bg-rose-950/30 p-3 text-xs leading-5 text-rose-100">This also permanently deletes its products and stored product media, conversations and messages, leads, AI settings, Telegram connection, and Telegram update history. This action cannot be undone.</p>
+          {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
+          <div className="mt-5 flex justify-center gap-3">
+            <button type="button" disabled={businessDeleting} onClick={() => setBusinessToDelete(null)} className="min-w-24 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={businessDeleting} onClick={() => void deleteSelectedBusiness()} className="min-w-24 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-500 disabled:cursor-wait disabled:opacity-60">{businessDeleting ? 'Deleting…' : 'OK'}</button>
+          </div>
+        </section>
+      </div>}
 
       {businessFormOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeBusinessForm(); }} onKeyDown={(event) => { if (event.key === 'Escape') closeBusinessForm(); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="business-editor-title" className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/50 sm:max-h-[90vh]">
@@ -1398,14 +1470,18 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
                 </div>
               </section>
 
-              <section className="space-y-3 border-t border-slate-800 pt-5"><div><h5 className="text-sm font-semibold text-white">Additional Information</h5><p className="mt-1 text-xs text-slate-500">These profile fields are not supported by the current backend and will not be saved.</p></div>
+              <section className="space-y-3 border-t border-slate-800 pt-5"><div><h5 className="text-sm font-semibold text-white">Company contact</h5><p className="mt-1 text-xs text-slate-500">{profileSchemaAvailable ? 'Saved to the selected company’s AI profile.' : 'This installation needs migration 013_business_ai_profile before these fields can be stored.'}</p></div>
                 <div className="grid gap-3 md:grid-cols-2">
-                  {['Business logo', 'Phone number', 'Email address', 'Business address'].map((label) => <label key={label} className="text-xs font-medium text-slate-400">{label}<input disabled value="" placeholder="Not supported yet" className="mt-1.5 w-full cursor-not-allowed rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5 text-sm text-slate-500"/></label>)}
+                  <label className="text-xs font-medium text-slate-300">Logo URL<input disabled={!profileSchemaAvailable} maxLength={500} type="url" value={businessForm.businessProfile.logoUrl} onChange={(event) => setBusinessForm({ ...businessForm, businessProfile: { ...businessForm.businessProfile, logoUrl: event.target.value } })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`} placeholder="https://…"/></label>
+                  <label className="text-xs font-medium text-slate-300">Phone number<input disabled={!profileSchemaAvailable} maxLength={80} type="tel" value={businessForm.businessProfile.contactPhone} onChange={(event) => setBusinessForm({ ...businessForm, businessProfile: { ...businessForm.businessProfile, contactPhone: event.target.value } })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}/></label>
+                  <label className="text-xs font-medium text-slate-300">Email address<input disabled={!profileSchemaAvailable} maxLength={254} type="email" value={businessForm.businessProfile.contactEmail} onChange={(event) => setBusinessForm({ ...businessForm, businessProfile: { ...businessForm.businessProfile, contactEmail: event.target.value } })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}/></label>
+                  <label className="text-xs font-medium text-slate-300">Website<input disabled={!profileSchemaAvailable} maxLength={500} type="url" value={businessForm.businessProfile.contactWebsite} onChange={(event) => setBusinessForm({ ...businessForm, businessProfile: { ...businessForm.businessProfile, contactWebsite: event.target.value } })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`} placeholder="https://…"/></label>
+                  <label className="text-xs font-medium text-slate-300 md:col-span-2">Business address<input disabled={!profileSchemaAvailable} maxLength={500} value={businessForm.businessProfile.contactAddress} onChange={(event) => setBusinessForm({ ...businessForm, businessProfile: { ...businessForm.businessProfile, contactAddress: event.target.value } })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}/></label>
                 </div>
               </section>
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-900 px-5 py-4 sm:px-7">
-              <span className="text-[11px] text-slate-500">Only supported fields are saved.</span>
+              <span className="text-[11px] text-slate-500">{profileSchemaAvailable ? 'All entered company fields are saved.' : 'Contact and logo fields are disabled until migration 013 is applied.'}</span>
               <div className="flex gap-2"><button type="button" onClick={closeBusinessForm} disabled={businessSaving} className="rounded-xl border border-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 disabled:opacity-50">Cancel</button><button disabled={businessSaving} className="inline-flex min-w-32 items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50">{businessSaving && <Loader2 className="h-4 w-4 animate-spin"/>}{businessSaving ? 'Saving…' : editingBusinessId ? 'Save Changes' : 'Create Business'}</button></div>
             </footer>
           </form> : <div className="flex min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -1437,7 +1513,7 @@ export const AiSalesAgentDashboard: React.FC<{ initialTab?: TabKey }> = ({ initi
       {workspaceOpen && businessId && <div className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between md:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <button onClick={backToBusinesses} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800"><ChevronRight className="h-4 w-4 rotate-180"/>Back to Businesses</button>
-          <div className="min-w-0"><div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-cyan-300"><Bot className="h-4 w-4"/>AI Sales Agent Workspace</div><h2 className="mt-1 truncate text-lg font-bold text-white sm:text-xl" title={selectedBusiness?.name}>{selectedBusiness?.name || 'Selected business'}</h2></div>
+          <div className="min-w-0"><div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-cyan-300"><Bot className="h-4 w-4"/>AI Sales Agent Workspace</div><h2 className="mt-1 truncate text-lg font-bold text-white sm:text-xl" title={businesses.find((item) => item.id === businessId)?.name || selectedBusiness?.name}>{businesses.find((item) => item.id === businessId)?.name || selectedBusiness?.name || 'Loading selected business'}</h2></div>
         </div>
         <label className="flex items-center gap-2 text-xs text-slate-400"><span className="whitespace-nowrap">Workspace</span><select value={businessId} onChange={(event) => selectBusiness(event.target.value)} disabled={!businesses.length} aria-label="Switch business workspace" className="min-w-40 max-w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
           {businesses.length === 0 ? <option value="">No registered businesses</option> : businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}

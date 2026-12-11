@@ -66,6 +66,12 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     const { baseUrl } = started;
 
     assert.equal((await fetch(`${baseUrl}/api/businesses`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/catalog?businessId=demo-business`)).status, 401, 'catalog queries require an authenticated administrator');
+    assert.equal((await fetch(`${baseUrl}/api/demo?businessId=demo-business`)).status, 401, 'business demo data is not public');
+    assert.equal((await fetch(`${baseUrl}/api/leads?businessId=demo-business`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/conversations?businessId=demo-business`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/businesses/onboard`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Unauthorized' }) })).status, 401,
+      'legacy onboarding cannot create a company without administrator authentication');
     assert.equal((await fetch(`${baseUrl}/api/integrations/telegram/status`)).status, 401);
     assert.equal((await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/status`)).status, 401);
     assert.equal((await fetch(`${baseUrl}/api/businesses/demo-business/integrations/telegram/connect`, { method: 'POST' })).status, 401);
@@ -140,13 +146,19 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     const csrfCookie = cookies.split('; ').find((item) => item.startsWith('ziyo_admin_csrf='));
     assert.ok(csrfCookie);
     const adminWriteHeaders = { ...headers, 'Content-Type': 'application/json', 'X-CSRF-Token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)) };
+    assert.equal((await fetch(`${baseUrl}/api/catalog` , { headers })).status, 400, 'catalog requests must identify a business explicitly');
+    assert.equal((await fetch(`${baseUrl}/api/demo`, { headers })).status, 400, 'business demo views require a selected business ID');
+    assert.equal((await fetch(`${baseUrl}/api/leads`, { headers })).status, 400, 'lead listing must identify its business');
+    assert.equal((await fetch(`${baseUrl}/api/conversations`, { headers })).status, 400, 'conversation listing must identify its business');
+    assert.equal((await fetch(`${baseUrl}/api/products`, { method: 'POST', headers: adminWriteHeaders, body: JSON.stringify({ name: 'No tenant' }) })).status, 400,
+      'product creation cannot silently target the legacy demo business');
     const forbiddenRegistration = await fetch(`${baseUrl}/api/businesses`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Must not register' }),
     });
     assert.equal(forbiddenRegistration.status, 401);
     const registration = await fetch(`${baseUrl}/api/businesses`, {
       method: 'POST', headers: adminWriteHeaders,
-      body: JSON.stringify({ name: 'Synthetic Inbox API Business', category: 'test', description: 'Temporary test business', businessHours: 'Weekdays 09:00–18:00', language: 'en', supportedLanguages: ['en', 'ru'], assistantName: 'Inbox Test Agent', botEnabled: true }),
+      body: JSON.stringify({ name: 'Synthetic Inbox API Business', category: 'test', description: 'Temporary test business', businessHours: 'Weekdays 09:00–18:00', language: 'en', supportedLanguages: ['en', 'ru'], assistantName: 'Inbox Test Agent', botEnabled: true, businessProfile: { logoUrl: 'https://assets.example.test/new-business.png', contactPhone: '+998 90 123 45 67' } }),
     });
     assert.equal(registration.status, 201);
     const business = (await registration.json()).business;
@@ -164,14 +176,37 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     assert.ok(listedBusinesses.some((item) => item.id === business.id));
     assert.ok(listedBusinesses.some((item) => item.id === 'demo-business'));
     assert.equal(listedBusinesses.find((item) => item.id === business.id).products_count, 0);
+    assert.equal(listedBusinesses.find((item) => item.id === business.id).logo_url, 'https://assets.example.test/new-business.png');
+    assert.equal((await fetch(`${baseUrl}/api/catalog?businessId=${business.id}`, { headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/catalog?businessId=another-tenant`, { headers })).status, 404);
+    const onboard = await fetch(`${baseUrl}/api/businesses/onboard`, {
+      method: 'POST', headers: adminWriteHeaders, body: JSON.stringify({ name: 'Synthetic Legacy Onboarding', type: 'services', language: 'en', botEnabled: false }),
+    });
+    assert.equal(onboard.status, 201);
+    const onboardedBusiness = (await onboard.json()).business;
+    assert.ok(onboardedBusiness?.id);
+    const inactiveRegistration = await fetch(`${baseUrl}/api/businesses`, {
+      method: 'POST', headers: adminWriteHeaders, body: JSON.stringify({ name: 'Synthetic Inactive Company', category: 'services', status: 'inactive', botEnabled: true }),
+    });
+    assert.equal(inactiveRegistration.status, 201);
+    const inactiveCompany = (await inactiveRegistration.json()).business;
+    assert.equal(inactiveCompany.status, 'inactive');
+    assert.equal(inactiveCompany.bot_enabled, 0, 'inactive companies cannot start with an enabled agent');
 
     const conversations = await fetch(`${baseUrl}/api/businesses/${business.id}/conversations`, { headers });
     assert.equal(conversations.status, 200);
     assert.deepEqual((await conversations.json()).conversations, []);
+    const overviewResponse = await fetch(`${baseUrl}/api/businesses/${business.id}/overview`, { headers });
+    assert.equal(overviewResponse.status, 200);
+    const emptyOverview = await overviewResponse.json();
+    assert.equal(emptyOverview.metrics.totalCustomerConversations, 0);
+    assert.equal(emptyOverview.metrics.leadsCollected, 0);
+    assert.deepEqual(emptyOverview.trend.map((day) => day.value), [0, 0, 0, 0, 0, 0, 0], 'new-company charts use real empty values rather than fabricated minimums');
     const businessSettings = await fetch(`${baseUrl}/api/businesses/${business.id}/ai-settings`, { headers });
     const businessSettingsData = await businessSettings.json();
     assert.equal(businessSettingsData.settings.company_description, 'Temporary test business');
     assert.equal(businessSettingsData.businessProfileAvailable, true);
+    assert.equal(businessSettingsData.settings.business_profile.contactPhone, '+998 90 123 45 67', 'new business profile details persist with registration');
     const updatedBusinessProfile = {
       logoUrl: 'https://assets.example.test/logo.png',
       productServicesDescription: 'Synthetic tenant-specific services.',
@@ -248,10 +283,63 @@ test('authenticated Inbox API lists AI businesses and reports Telegram configura
     assert.equal(refreshedBusinessList.status, 200);
     assert.equal(refreshedBusinesses.find((item) => item.id === business.id).products_count, 1);
     assert.equal(refreshedBusinesses.find((item) => item.id === secondBusiness.id).products_count, 0);
+    const integrationDb = new Database(sqlitePath);
+    integrationDb.pragma('foreign_keys = ON');
+    integrationDb.pragma('busy_timeout = 5000');
+    integrationDb.prepare(`INSERT INTO conversations (id, business_id, customer_name, customer_identifier, channel, chat_id, last_message)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run('synthetic-delete-conversation', business.id, 'Synthetic Customer', 'synthetic-customer', 'telegram', 'synthetic-chat', 'Synthetic message');
+    integrationDb.prepare(`INSERT INTO conversation_messages (id, conversation_id, business_id, role, text)
+      VALUES (?, ?, ?, ?, ?)`)
+      .run('synthetic-delete-message', 'synthetic-delete-conversation', business.id, 'customer', 'Synthetic message');
+    integrationDb.prepare(`INSERT INTO leads (id, business_id, customer_name, channel, source, conversation_id)
+      VALUES (?, ?, ?, ?, ?, ?)`)
+      .run('synthetic-delete-lead', business.id, 'Synthetic Customer', 'telegram', 'test', 'synthetic-delete-conversation');
+    integrationDb.prepare(`INSERT INTO telegram_integrations
+      (business_id, bot_id, bot_name, bot_username, token_ciphertext, token_iv, token_auth_tag, connection_status, is_active)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 1)`)
+      .run(business.id, 'synthetic-archive-bot-id', 'Synthetic Archive Bot', 'synthetic_archive_bot', 'not-a-real-token', 'synthetic-iv', 'synthetic-tag');
+    integrationDb.close();
 
-    const connection = await fetch(`${baseUrl}/api/integrations/telegram/status?businessId=${business.id}`, { headers });
-    assert.equal(connection.status, 200);
-    assert.equal((await connection.json()).state, 'not_configured');
+    const forbiddenDelete = await fetch(`${baseUrl}/api/businesses/${business.id}`, {
+      method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' },
+    });
+    assert.equal(forbiddenDelete.status, 403, 'permanent business deletion requires the administrator CSRF token');
+    const regularDelete = await fetch(`${baseUrl}/api/businesses/${business.id}`, {
+      method: 'DELETE', headers: { Cookie: regularCookies, 'Content-Type': 'application/json', 'X-CSRF-Token': regularSession.csrfToken },
+    });
+    assert.equal(regularDelete.status, 403, 'non-admin sessions cannot delete AI businesses');
+    const deleteResponse = await fetch(`${baseUrl}/api/businesses/${business.id}`, { method: 'DELETE', headers: adminWriteHeaders });
+    assert.equal(deleteResponse.status, 200);
+    assert.equal((await deleteResponse.json()).deleted, true);
+    const refreshedAfterDelete = await fetch(`${baseUrl}/api/businesses`, { headers });
+    assert.ok(!(await refreshedAfterDelete.json()).some((item) => item.id === business.id), 'deleted business disappears from the active company list');
+    assert.equal((await fetch(`${baseUrl}/api/businesses/${business.id}/products`, { headers })).status, 404);
+    const integrationCheckDb = new Database(sqlitePath);
+    integrationCheckDb.pragma('foreign_keys = ON');
+    for (const table of ['businesses', 'products', 'conversations', 'conversation_messages', 'leads', 'ai_settings', 'telegram_integrations', 'telegram_update_receipts']) {
+      assert.equal(integrationCheckDb.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${table === 'businesses' ? 'id' : 'business_id'} = ?`).get(business.id).count, 0,
+        `deleting a business removes its associated ${table} records`);
+    }
+    integrationCheckDb.close();
+
+    const failureSetupDb = new Database(sqlitePath);
+    failureSetupDb.exec(`CREATE TRIGGER synthetic_delete_failure BEFORE DELETE ON businesses
+      WHEN OLD.id = '${secondBusiness.id}'
+      BEGIN SELECT RAISE(ABORT, 'synthetic delete failure'); END`);
+    failureSetupDb.close();
+    const failedDelete = await fetch(`${baseUrl}/api/businesses/${secondBusiness.id}`, { method: 'DELETE', headers: adminWriteHeaders });
+    assert.equal(failedDelete.status, 500);
+    assert.equal((await failedDelete.json()).code, 'SQLITE_CONSTRAINT_TRIGGER', 'database failures return an error instead of a false deletion success');
+    const failureCleanupDb = new Database(sqlitePath);
+    failureCleanupDb.exec('DROP TRIGGER synthetic_delete_failure');
+    failureCleanupDb.close();
+    const deleteWithoutTelegram = await fetch(`${baseUrl}/api/businesses/${secondBusiness.id}`, { method: 'DELETE', headers: adminWriteHeaders });
+    assert.equal(deleteWithoutTelegram.status, 200, 'companies without Telegram integrations delete successfully');
+    assert.equal((await deleteWithoutTelegram.json()).deleted, true);
+    const secondBusinessAfterDelete = new Database(sqlitePath);
+    assert.equal(secondBusinessAfterDelete.prepare('SELECT COUNT(*) AS count FROM businesses WHERE id = ?').get(secondBusiness.id).count, 0);
+    secondBusinessAfterDelete.close();
 
     const invalidBusiness = await fetch(`${baseUrl}/api/integrations/telegram/status?businessId=missing-business`, { headers });
     assert.equal(invalidBusiness.status, 404);

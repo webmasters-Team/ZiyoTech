@@ -65,6 +65,8 @@ test('admin mutations request session CSRF tokens through the API instead of rea
   const taskWorkspace = await fs.readFile(path.resolve('src/components/platform/TaskMilestoneWorkspace.tsx'), 'utf8');
   const app = await fs.readFile(path.resolve('src/App.tsx'), 'utf8');
   const accountPage = await fs.readFile(path.resolve('src/pages/UserAccountPage.tsx'), 'utf8');
+  const serverIndex = await fs.readFile(path.resolve('server/index.js'), 'utf8');
+  const projectService = await fs.readFile(path.resolve('server/clientProjectService.js'), 'utf8');
   assert.match(companyManagement, /import \{ adminFetch \} from ['"]\.\.\/\.\.\/lib\/adminAuth['"]/);
   assert.match(projectManagement, /adminFetch\(/);
   assert.match(projectManagement, /refreshAdminCsrfToken\(\)/);
@@ -72,6 +74,9 @@ test('admin mutations request session CSRF tokens through the API instead of rea
   assert.match(taskWorkspace, /adminFetch\(/);
   assert.match(app, /refreshUserCsrfToken\(\)/);
   assert.match(accountPage, /refreshUserCsrfToken\(\)/);
+  assert.match(serverIndex, /logSafeError\(console, 'client_project_dashboard_failed'/);
+  assert.match(projectService, /withDashboardOperation\('company_list'/);
+  assert.match(projectService, /withDashboardOperation\('project_detail'/);
   for (const source of [companyManagement, projectManagement, projectWorkspace, taskWorkspace, app, accountPage]) {
     assert.doesNotMatch(source, /document\.cookie/);
   }

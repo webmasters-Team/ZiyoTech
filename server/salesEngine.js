@@ -3,14 +3,6 @@
 import { formatBusinessFacts } from './businessProfile.js';
 import { parseBusinessProfile } from './businessProfile.js';
 
-const DEMO_PRODUCTS = [
-  { id: 'phone-1', name: 'Samsung Galaxy A35', category: 'smartphone', price: 3300000, currency: 'UZS', stock: 12, description: 'Balanced smartphone with strong camera and battery' },
-  { id: 'phone-2', name: 'Tecno Camon 30', category: 'smartphone', price: 2750000, currency: 'UZS', stock: 9, description: 'Camera-focused smartphone with premium photo results' },
-  { id: 'phone-3', name: 'Realme C75', category: 'smartphone', price: 2100000, currency: 'UZS', stock: 18, description: 'Affordable everyday smartphone with solid performance' },
-  { id: 'watch-1', name: 'Xiaomi Smart Watch', category: 'wearable', price: 980000, currency: 'UZS', stock: 22, description: 'Smart watch for fitness and notifications' },
-  { id: 'earbuds-1', name: 'Noise Buds X', category: 'audio', price: 640000, currency: 'UZS', stock: 27, description: 'Wireless earbuds with rich sound and long battery life' },
-];
-
 const GEMINI_API_TIMEOUT_MS = 30000;
 const GEMINI_FETCH_TIMEOUT_MS = 4500;
 const GEMINI_MAX_RETRIES = 1;
@@ -340,14 +332,14 @@ export function createSalesAssistant({ aiClient, delayFn = delay, randomFn = Mat
     },
   });
 
-  const getBusinessContext = (businessId = 'demo-business', business = {}, channel = 'telegram') => ({
-    name: business.name || (businessId === 'demo-business' ? 'Malditaia' : businessId),
+  const getBusinessContext = (businessId = '', business = {}, channel = 'telegram') => ({
+    name: business.name || (businessId || 'this business'),
     language: business.language || ['uz', 'ru', 'en'],
     channels: [channel],
     salesGoal: 'Recommend real catalog products, answer pricing questions accurately, and collect leads',
   });
 
-  const getCatalog = () => DEMO_PRODUCTS;
+  const getCatalog = () => [];
 
   async function generateWithRetry({ model, systemPrompt, prompt, config }) {
     let lastError;
@@ -453,7 +445,7 @@ export function createSalesAssistant({ aiClient, delayFn = delay, randomFn = Mat
       };
     }
 
-    const businessName = business.name || (businessId === 'demo-business' ? 'Malditaia' : 'this business');
+    const businessName = business.name || businessId || 'this business';
     const businessKnowledge = [
       formatBusinessFacts({ business, settings, profile: businessProfile }),
       `Supported languages: ${settings.supported_languages || settings.supportedLanguages || business.language || 'Not provided.'}`,
@@ -567,5 +559,3 @@ export function createSalesAssistant({ aiClient, delayFn = delay, randomFn = Mat
 
   return { handleMessage, getBusinessContext, getCatalog };
 }
-
-export { DEMO_PRODUCTS };

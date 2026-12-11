@@ -60,11 +60,13 @@ import {
   readBusinessProductVideo,
   deleteBusinessProductVideo,
   deleteBusinessProductVideos,
+  deleteBusinessProductMedia,
 } from './supabaseProjectStorage.js';
 import cors from 'cors';
 import { loadEnvironment } from './loadEnvironment.js';
 import { ensureGeminiApiBypassesProxy, ensureTelegramApiBypassesProxy } from './telegramNetworkConfig.js';
 import { assertNonProductionDatabaseTarget } from './databaseTargetGuard.js';
+import { logSafeError, safeErrorDiagnostics } from './safeErrorDiagnostics.js';
 import { initializeDatabase } from './db.js';
 import { GoogleGenAI } from '@google/genai';
 import { createSalesAssistant } from './salesEngine.js';
@@ -107,6 +109,7 @@ import {
   listBusinesses,
   registerBusiness,
   updateBusinessProfile,
+  deleteBusiness,
   listProducts,
   listLeads,
   addLead,
@@ -137,7 +140,7 @@ import {
   verifyAdminCsrf,
   isAdminCredentialConfigured,
 } from './adminAuthService.js';
-import { createBusiness, getBusinessById, listBusinesses as listTenants } from './tenantService.js';
+import { getBusinessById, listBusinesses as listTenants } from './tenantService.js';
 import {
   createUserSession,
   getUserSession,
@@ -617,10 +620,13 @@ app.post('/api/assistant/chat', async (req, res) => {
 });
 
 app.post('/api/chat', async (req, res) => {
-  const { message, businessId = 'demo-business', customerName = 'Customer', channel = 'telegram' } = req.body || {};
+  const { message, businessId, customerName = 'Customer', channel = 'telegram' } = req.body || {};
 
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'Message is required.' });
+  }
+  if (typeof businessId !== 'string' || !businessId.trim() || !await getBusinessById(businessId)) {
+    return res.status(404).json({ error: 'A valid business is required.' });
   }
 
   try {
@@ -639,14 +645,19 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-app.get('/api/catalog', async (req, res) => {
-  const businessId = req.query.businessId || 'demo-business';
+app.get('/api/catalog', requireAdminAuth, async (req, res) => {
+  const businessId = typeof req.query.businessId === 'string' ? req.query.businessId.trim() : '';
+  if (!businessId) return res.status(400).json({ error: 'A selected business is required.' });
+  if (!await getBusinessById(businessId)) return res.status(404).json({ error: 'Business not found.' });
   return res.json(await listProducts(businessId));
 });
 
 app.post('/api/products', requireAdminAuth, requireAdminCsrf, async (req, res) => {
-  const { businessId = 'demo-business', name, category, price, currency = 'UZS', stock = 0, description = '' } = req.body || {};
+  const { businessId, name, category, price, currency = 'UZS', stock = 0, description = '' } = req.body || {};
 
+  if (typeof businessId !== 'string' || !businessId.trim() || !await getBusinessById(businessId)) {
+    return res.status(400).json({ error: 'Choose an existing business for this product.' });
+  }
   if (!name) {
     return res.status(400).json({ error: 'Product name is required.' });
   }
@@ -686,6 +697,10 @@ app.get('/api/businesses', requireAdminAuth, async (_req, res) => {
   return res.json(await listBusinesses());
 });
 
+app.get('/api/businesses/profile-capabilities', requireAdminAuth, async (_req, res) => {
+  return res.json({ extendedProfileAvailable: await supportsExtendedBusinessProfile() });
+});
+
 app.post('/api/businesses', requireAdminAuth, requireAdminCsrf, async (req, res) => {
   const body = req.body || {};
   const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -695,11 +710,18 @@ app.post('/api/businesses', requireAdminAuth, requireAdminCsrf, async (req, res)
     ? [...new Set(body.supportedLanguages.filter((item) => ['uz', 'ru', 'en'].includes(item)))]
     : ['uz', 'ru', 'en'];
   const cleanText = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-  if (!name || name.length > 160 || category.length > 80) return res.status(400).json({ error: 'Enter a business name and a valid category.' });
+  const status = body.status === undefined ? 'active' : body.status;
+  if (!name || name.length > 160 || category.length > 80 || !['active', 'inactive'].includes(status)) return res.status(400).json({ error: 'Enter a business name, category, and valid status.' });
+  let businessProfile;
+  if (body.businessProfile !== undefined) {
+    try { businessProfile = validateBusinessProfile(body.businessProfile); }
+    catch (error) { return res.status(400).json({ error: error.message || 'Business profile is invalid.' }); }
+    if (!await supportsExtendedBusinessProfile()) return res.status(503).json({ error: 'Contact and logo fields require migration 013_business_ai_profile.' });
+  }
 
   try {
     const business = await registerBusiness({
-      name, category, language, botEnabled: body.botEnabled === true,
+      name, category, language, status, botEnabled: body.botEnabled === true && status === 'active',
       settings: {
         assistantName: cleanText(body.assistantName, 120) || 'ZiyoTech Sales Agent',
         welcomeMessage: cleanText(body.welcomeMessage, 1000),
@@ -709,6 +731,7 @@ app.post('/api/businesses', requireAdminAuth, requireAdminCsrf, async (req, res)
         salesInstructions: cleanText(body.salesInstructions, 4000),
         faq: cleanText(body.faq, 4000),
         humanHandoff: cleanText(body.humanHandoff, 2000),
+        ...(businessProfile === undefined ? {} : { businessProfile }),
       },
     });
     return res.status(201).json({ business });
@@ -757,6 +780,11 @@ app.patch('/api/businesses/:businessId', requireAdminAuth, requireAdminCsrf, asy
     settings[key] = value;
   }
   if (supportedLanguages !== undefined) settings.supportedLanguages = supportedLanguages || updates.language || existing.language;
+  if (body.businessProfile !== undefined) {
+    try { settings.businessProfile = validateBusinessProfile(body.businessProfile); }
+    catch (error) { return res.status(400).json({ error: error.message || 'Business profile is invalid.' }); }
+    if (!await supportsExtendedBusinessProfile()) return res.status(503).json({ error: 'Contact and logo fields require migration 013_business_ai_profile.' });
+  }
 
   try {
     const business = await updateBusinessProfile(req.params.businessId, updates, settings);
@@ -767,6 +795,28 @@ app.patch('/api/businesses/:businessId', requireAdminAuth, requireAdminCsrf, asy
     return res.json({ business });
   } catch {
     return res.status(500).json({ error: 'Business changes could not be saved.' });
+  }
+});
+
+app.delete('/api/businesses/:businessId', requireAdminAuth, requireAdminCsrf, async (req, res) => {
+  const business = await getBusinessById(req.params.businessId);
+  if (!business) return res.status(404).json({ error: 'Business not found.' });
+  try {
+    await businessTelegramManager.deactivate(business.id);
+    if (business.id === 'demo-business' && telegramBot?.isPolling?.()) await telegramBot.stopPolling();
+    const deleted = await deleteBusiness(business.id);
+    if (!deleted) return res.status(404).json({ error: 'Business not found.' });
+    let mediaCleanup = 'complete';
+    try { await deleteBusinessProductMedia(business.id); }
+    catch (error) {
+      mediaCleanup = 'pending';
+      logSafeError(console, 'business_delete_media_cleanup_failed', error, 'delete_business_media');
+    }
+    return res.json({ deleted: true, businessId: business.id, mediaCleanup });
+  } catch (error) {
+    logSafeError(console, 'business_delete_failed', error, 'delete_business');
+    const diagnosticCode = safeErrorDiagnostics(error, 'delete_business').code || 'BUSINESS_DELETE_FAILED';
+    return res.status(500).json({ error: 'Business could not be deleted.', code: diagnosticCode });
   }
 });
 
@@ -925,22 +975,25 @@ app.post('/api/integrations/telegram/webhook/:businessId', async (req, res) => {
 });
 
 app.get('/api/leads', requireAdminAuth, async (req, res) => {
-  const businessId = req.query.businessId || 'demo-business';
+  const businessId = typeof req.query.businessId === 'string' ? req.query.businessId.trim() : '';
+  if (!businessId) return res.status(400).json({ error: 'A selected business is required.' });
+  if (!await getBusinessById(businessId)) return res.status(404).json({ error: 'Business not found.' });
   return res.json(await listLeads(businessId));
 });
 
 app.get('/api/conversations', requireAdminAuth, async (req, res) => {
-  const businessId = req.query.businessId || 'demo-business';
+  const businessId = typeof req.query.businessId === 'string' ? req.query.businessId.trim() : '';
+  if (!businessId) return res.status(400).json({ error: 'A selected business is required.' });
+  if (!await getBusinessById(businessId)) return res.status(404).json({ error: 'Business not found.' });
   return res.json(await listConversations(businessId));
 });
 
-app.get('/api/demo', async (_req, res) => {
-  return res.json({
-    product: 'ZiyoTech Sales AI MVP',
-    description: 'AI-powered sales assistant for retail businesses using Telegram first.',
-    demoBusiness: await getBusinessProfile('demo-business'),
-    sampleCatalog: (await listProducts('demo-business')).slice(0, 5),
-  });
+app.get('/api/demo', requireAdminAuth, async (req, res) => {
+  const businessId = typeof req.query.businessId === 'string' ? req.query.businessId.trim() : '';
+  if (!businessId) return res.status(400).json({ error: 'A selected business is required.' });
+  const business = await getBusinessById(businessId);
+  if (!business) return res.status(404).json({ error: 'Business not found.' });
+  return res.json({ business, products: (await listProducts(businessId)).slice(0, 5) });
 });
 
 const telegramBot = createTelegramBot({
@@ -1353,14 +1406,24 @@ app.post('/api/admin/logout', rejectUntrustedAuthOrigin, requireAdminAuth, requi
 });
 
 async function requireAdminAuth(req, res, next) {
-  const session = await getAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
+  const adminToken = readCookie(req, ADMIN_SESSION_COOKIE);
+  const session = await getAdminSession(adminToken);
   if (session) {
     req.adminSession = session;
     req.admin = session.user;
     return next();
   }
-  const userSession = await getUserSession(readCookie(req, USER_SESSION_COOKIE));
-  if (!userSession) return res.status(401).json({ error: 'Unauthorized. Sign in with the administrator account.' });
+  const userToken = readCookie(req, USER_SESSION_COOKIE);
+  const userSession = await getUserSession(userToken);
+  if (!userSession) {
+    if (req.path === '/api/admin/session') {
+      console.warn('[server-diagnostic] admin_session_unauthorized', {
+        adminCookiePresent: Boolean(adminToken),
+        userCookiePresent: Boolean(userToken),
+      });
+    }
+    return res.status(401).json({ error: 'Unauthorized. Sign in with the administrator account.' });
+  }
   if (!await isProvisionedAdministrator(userSession.user.id)) return res.status(403).json({ error: 'Administrator access is required.' });
   req.userSession = userSession;
   req.admin = userSession.user;
@@ -1481,6 +1544,7 @@ app.get('/api/admin/client-projects', rejectUntrustedAuthOrigin, requireAdminAut
   try { return res.json(await getAdminCompanyDashboard()); }
   catch (error) {
     if (isProjectManagementSchemaMissing(error)) return res.status(503).json({ error: 'Project Management PostgreSQL tables are not installed. They require a separately approved PostgreSQL migration.' });
+    logSafeError(console, 'client_project_dashboard_failed', error, error?.dashboardOperation || 'dashboard_load');
     return res.status(500).json({ error: 'Client project management could not be loaded.' });
   }
 });
@@ -1981,22 +2045,22 @@ app.post('/api/client-portal/logout', rejectUntrustedAuthOrigin, requireClientSe
 });
 
 
-app.post('/api/businesses/onboard', async (req, res) => {
+app.post('/api/businesses/onboard', requireAdminAuth, requireAdminCsrf, async (req, res) => {
   const { name, type = 'retail', language = 'uz', botEnabled = true } = req.body || {};
 
-  if (!name || typeof name !== 'string' || !name.trim()) {
-    return res.status(400).json({ error: 'Business name is required.' });
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 160
+    || typeof type !== 'string' || type.trim().length > 80
+    || !['uz', 'ru', 'en'].includes(language) || typeof botEnabled !== 'boolean') {
+    return res.status(400).json({ error: 'Enter a valid business name, category, language, and AI status.' });
   }
-
-  const business = await createBusiness({
-    name: name.trim(),
-    type,
-    language,
-    botEnabled,
-    status: 'active',
-  });
-
-  return res.status(201).json({ success: true, business });
+  try {
+    const status = req.body?.status === undefined ? 'active' : req.body.status;
+    if (!['active', 'inactive'].includes(status)) return res.status(400).json({ error: 'Business status must be active or inactive.' });
+    const business = await registerBusiness({ name: name.trim(), category: type.trim() || 'general', language, status, botEnabled: botEnabled && status === 'active' });
+    return res.status(201).json({ success: true, business });
+  } catch {
+    return res.status(500).json({ error: 'Business registration could not be saved.' });
+  }
 });
 
 app.get('/api/tenants', requireAdminAuth, async (_req, res) => {
@@ -2029,6 +2093,23 @@ app.get('/api/businesses/:businessId/overview', requireAdminAuth, async (req, re
   const humanHandoffs = conversations.filter((c) => c.status === 'human_takeover').length;
   const leadsCollected = leads.length;
   const ordersOrSalesRequests = leads.filter((lead) => ['new', 'contacted', 'qualified'].includes(lead.status)).length;
+  const now = new Date();
+  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const trendStart = new Date(todayUtc);
+  trendStart.setUTCDate(trendStart.getUTCDate() - 6);
+  const conversationCountsByDay = new Map();
+  for (const conversation of conversations) {
+    const createdAt = new Date(conversation.created_at);
+    if (!Number.isFinite(createdAt.getTime()) || createdAt < trendStart || createdAt >= new Date(todayUtc.getTime() + 86400000)) continue;
+    const day = createdAt.toISOString().slice(0, 10);
+    conversationCountsByDay.set(day, (conversationCountsByDay.get(day) || 0) + 1);
+  }
+  const trend = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(trendStart);
+    day.setUTCDate(day.getUTCDate() + index);
+    const key = day.toISOString().slice(0, 10);
+    return { label: day.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }), value: conversationCountsByDay.get(key) || 0 };
+  });
 
   return res.json({
     businessId: business.id,
@@ -2049,14 +2130,7 @@ app.get('/api/businesses/:businessId/overview', requireAdminAuth, async (req, re
       time: conversation.created_at,
       status: conversation.status,
     })),
-    trend: [
-      { label: 'Mon', value: Math.max(4, totalConversations - 2) },
-      { label: 'Tue', value: Math.max(6, totalConversations) },
-      { label: 'Wed', value: Math.max(5, totalConversations + 1) },
-      { label: 'Thu', value: Math.max(7, totalConversations + 2) },
-      { label: 'Fri', value: Math.max(8, totalConversations + 3) },
-      { label: 'Sat', value: Math.max(10, totalConversations + 5) },
-    ],
+    trend,
     catalogCount: products.length,
   });
 });

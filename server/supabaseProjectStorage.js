@@ -248,6 +248,17 @@ export async function deleteBusinessProductVideos(businessId, productId) {
   return videos.length;
 }
 
+export async function deleteBusinessProductMedia(businessId) {
+  const [images, videos] = await Promise.all([
+    listBusinessProductImages(businessId),
+    listBusinessProductVideos(businessId),
+  ]);
+  for (const object of [...images, ...videos]) {
+    await deleteProjectMedia(`${productStoragePath(businessId)}/${object.fileName}`);
+  }
+  return { images: images.length, videos: videos.length };
+}
+
 export async function deleteBusinessProductVideo(businessId, productId, fileName) {
   const safeBusinessId = safeStorageId(businessId, 'Business id');
   const safeProductId = safeStorageId(productId, 'Product id');

@@ -4,30 +4,63 @@ import { parseBusinessProfile, validateBusinessProfile } from './businessProfile
 
 const db = getDb();
 
+async function businessBotEnabledValue(value) {
+  const enabled = typeof value === 'boolean' ? value : Number(value) === 1;
+  let booleanColumn = false;
+  if (getDatabaseDialect() === 'sqlite') {
+    const columns = await db.prepare('PRAGMA table_info(businesses)').all();
+    booleanColumn = /bool/i.test(columns.find((column) => column.name === 'bot_enabled')?.type || '');
+  } else {
+    const column = await db.prepare(`SELECT data_type FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'businesses' AND column_name = 'bot_enabled'`).get();
+    booleanColumn = column?.data_type === 'boolean';
+    if (!column) throw Object.assign(new Error('Business bot_enabled column is missing.'), { code: '42703' });
+  }
+  return booleanColumn ? enabled : enabled ? 1 : 0;
+}
+
 export async function getBusinessProfile(businessId) {
   return (await db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId)) || null;
 }
 
 export async function listBusinesses() {
-  return db.prepare(`SELECT b.*,
+  const profileAvailable = await supportsExtendedBusinessProfile();
+  const profileColumn = profileAvailable ? ', s.business_profile_json' : '';
+  const profileJoin = profileAvailable ? 'LEFT JOIN ai_settings s ON s.business_id = b.id' : '';
+  const businesses = await db.prepare(`SELECT b.*${profileColumn},
     (SELECT COUNT(*) FROM products p WHERE p.business_id = b.id) AS products_count,
     (SELECT COUNT(*) FROM conversations c WHERE c.business_id = b.id) AS conversations_count,
     (SELECT COUNT(*) FROM leads l WHERE l.business_id = b.id) AS leads_count,
     (SELECT COUNT(*) FROM leads l WHERE l.business_id = b.id AND l.status IN ('new', 'contacted', 'qualified')) AS orders_requests_count
-    FROM businesses b ORDER BY b.created_at DESC, b.name ASC`).all();
+    FROM businesses b ${profileJoin} ORDER BY b.created_at DESC, b.name ASC`).all();
+  return businesses.map((business) => {
+    const profile = profileAvailable ? parseBusinessProfile(business.business_profile_json) : null;
+    const { business_profile_json: _profileJson, ...record } = business;
+    return { ...record, logo_url: profile?.logoUrl || null };
+  });
 }
 
-export async function registerBusiness({ name, category, language, botEnabled, settings = {} }) {
+export async function registerBusiness({ name, category, language, botEnabled, status = 'active', settings = {} }) {
   const id = crypto.randomUUID();
+  const profileAvailable = settings.businessProfile === undefined ? false : await supportsExtendedBusinessProfile();
+  if (settings.businessProfile !== undefined && !profileAvailable) {
+    throw Object.assign(new Error('Business profile fields require migration 013_business_ai_profile.'), { code: 'BUSINESS_PROFILE_MIGRATION_REQUIRED' });
+  }
+  const businessProfile = profileAvailable ? JSON.stringify(validateBusinessProfile(settings.businessProfile)) : null;
+  const storedBotEnabled = await businessBotEnabledValue(Boolean(botEnabled) && status === 'active');
   await db.transaction(async () => {
     await db.prepare(`INSERT INTO businesses (id, name, type, status, language, bot_enabled)
-      VALUES (?, ?, ?, 'active', ?, ?)`)
-      .run(id, name, category || 'general', language || 'uz', botEnabled ? 1 : 0);
-    await db.prepare(`INSERT INTO ai_settings (id, business_id, assistant_name, welcome_message, company_description, business_hours,
-      supported_languages, sales_instructions, faq, human_handoff) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(crypto.randomUUID(), id, settings.assistantName || 'ZiyoTech Sales Agent', settings.welcomeMessage || '',
+      VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(id, name, category || 'general', status, language || 'uz', storedBotEnabled);
+    const profileColumn = profileAvailable ? ', business_profile_json' : '';
+    const profilePlaceholder = profileAvailable ? ', ?' : '';
+    const values = [crypto.randomUUID(), id, settings.assistantName || 'ZiyoTech Sales Agent', settings.welcomeMessage || '',
         settings.companyDescription || '', settings.businessHours || '', settings.supportedLanguages || language || 'uz',
-        settings.salesInstructions || '', settings.faq || '', settings.humanHandoff || '');
+        settings.salesInstructions || '', settings.faq || '', settings.humanHandoff || ''];
+    if (profileAvailable) values.push(businessProfile);
+    await db.prepare(`INSERT INTO ai_settings (id, business_id, assistant_name, welcome_message, company_description, business_hours,
+      supported_languages, sales_instructions, faq, human_handoff${profileColumn}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?${profilePlaceholder})`)
+      .run(...values);
   })();
   return getBusinessProfile(id);
 }
@@ -35,10 +68,12 @@ export async function registerBusiness({ name, category, language, botEnabled, s
 export async function updateBusinessProfile(businessId, updates, settings = {}) {
   const existing = await getBusinessProfile(businessId);
   if (!existing) return null;
+  const nextBotEnabled = updates.botEnabled === undefined ? existing.bot_enabled : updates.botEnabled;
+  const storedBotEnabled = await businessBotEnabledValue(nextBotEnabled);
   await db.transaction(async () => {
     await db.prepare(`UPDATE businesses SET name = ?, type = ?, status = ?, language = ?, bot_enabled = ? WHERE id = ?`)
       .run(updates.name ?? existing.name, updates.category ?? existing.type, updates.status ?? existing.status,
-        updates.language ?? existing.language, updates.botEnabled === undefined ? existing.bot_enabled : updates.botEnabled ? 1 : 0, businessId);
+        updates.language ?? existing.language, storedBotEnabled, businessId);
     if (Object.keys(settings).length > 0) {
       const currentSettings = await getAiSettingsByBusiness(businessId) || {};
       await upsertAiSettings(businessId, {
@@ -57,6 +92,26 @@ export async function updateBusinessProfile(businessId, updates, settings = {}) 
   return getBusinessProfile(businessId);
 }
 
+export async function deleteBusiness(businessId) {
+  return db.transaction(async () => {
+    if (!await getBusinessProfile(businessId)) return false;
+    // The original tenant tables have restrictive foreign keys. Remove all
+    // business-owned records, deepest references first, atomically.
+    await db.prepare('DELETE FROM conversation_messages WHERE business_id = ?').run(businessId);
+    await db.prepare('DELETE FROM leads WHERE business_id = ?').run(businessId);
+    await db.prepare('DELETE FROM products WHERE business_id = ?').run(businessId);
+    await db.prepare('DELETE FROM conversations WHERE business_id = ?').run(businessId);
+    await db.prepare('DELETE FROM ai_settings WHERE business_id = ?').run(businessId);
+    // Migration 012 cascades these records, but explicit deletes also work
+    // with databases created before the cascade constraint was installed.
+    await db.prepare('DELETE FROM telegram_update_receipts WHERE business_id = ?').run(businessId);
+    await db.prepare('DELETE FROM telegram_integrations WHERE business_id = ?').run(businessId);
+    const result = await db.prepare('DELETE FROM businesses WHERE id = ?').run(businessId);
+    if (result.changes !== 1) throw new Error('Business deletion did not remove exactly one record.');
+    return true;
+  })();
+}
+
 export async function listProducts(businessId) {
   return db.prepare('SELECT * FROM products WHERE business_id = ? ORDER BY price ASC').all(businessId);
 }
@@ -66,6 +121,7 @@ export async function getProduct(productId) {
 }
 
 export async function createProduct(product) {
+  if (typeof product.businessId !== 'string' || !product.businessId.trim()) throw new Error('A business ID is required to create a product.');
   const id = product.id || crypto.randomUUID();
   const price = Number(product.price || 0);
   const stock = Number(product.stock || 0);
@@ -78,7 +134,7 @@ export async function createProduct(product) {
   const enhancement = hasEnhancements ? validateProductEnhancements({ price, discountedPrice: product.discountedPrice, specifications: product.specifications }) : null;
   const record = {
     id,
-    businessId: product.businessId || 'demo-business',
+    businessId: product.businessId,
     name: product.name,
     category: product.category || 'general',
     price,
